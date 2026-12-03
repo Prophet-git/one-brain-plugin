@@ -41,6 +41,9 @@ assert_eq "mención de /api/entry sin guardado real => 1" 1 "$(ob_has_unsaved_wo
 # ej. `onebrain-save --type ...`). Se ancla a "onebrain-save --" (requiere un flag).
 assert_eq "Bash 'cat .../onebrain-save' (sin flags) NO resetea => 1" 1 "$(ob_has_unsaved_work "$FIX/mention-onebrain-save-no-flags.jsonl")"
 assert_eq "Bash 'onebrain-save --type ...' (uso real) SÍ resetea => 0" 0 "$(ob_has_unsaved_work "$FIX/saved-via-bin.jsonl")"
+# El CLI ob (fase 1, 27-nov-2026): `ob guardar -t …` guarda; mirar el archivo de ob no.
+assert_eq "Bash 'ob guardar -t ...' SÍ resetea => 0" 0 "$(ob_has_unsaved_work "$FIX/saved-via-ob.jsonl")"
+assert_eq "Bash 'cat .../bin/ob' NO resetea => 1" 1 "$(ob_has_unsaved_work "$FIX/mention-ob-sin-guardar.jsonl")"
 
 # --- ob_token_warning: fail-loud si el token venció/es inválido ---
 # El grep va contra "reconectá" CON TILDE, que es como lo dice el aviso real. Estos dos asserts
@@ -187,6 +190,21 @@ export HOME="$(mktemp -d)"; PD2=$(ob_pending_dir); mkdir -p "$PD2"
 printf 'transcript=/x/t.jsonl\n' > "$PD2/pending-SESSXYZ"
 env HOME="$HOME" "$RESB" SESSXYZ
 assert_eq "onebrain-resolve-pending borra la marca" 0 "$([ -e "$PD2/pending-SESSXYZ" ] && echo 1 || echo 0)"
+
+# --- link-bins.sh: ob va al PATH con los onebrain-* (fase 1 del CLI, 27-nov-2026) -----------
+# El link apunta al puente de bin/, que resuelve el symlink antes de buscar el core: correrlo desde
+# ~/.local/bin tiene que andar. Un `ob` que ya dejó la línea de alta (un archivo, no un link) gana.
+H_LB=$(mktemp -d)
+env HOME="$H_LB" sh "$ROOT/scripts/link-bins.sh"
+[ -L "$H_LB/.local/bin/ob" ]; assert_eq "link-bins: ob queda linkeado en ~/.local/bin" 0 "$?"
+[ -L "$H_LB/.local/bin/onebrain-save" ]; assert_eq "link-bins: los onebrain-* siguen linkeados" 0 "$?"
+if command -v node >/dev/null 2>&1; then
+  "$H_LB/.local/bin/ob" ayuda 2>/dev/null | grep -q "ob guardar"
+  assert_eq "link-bins: el ob linkeado corre desde ~/.local/bin" 0 "$?"
+fi
+H_LB2=$(mktemp -d); mkdir -p "$H_LB2/.local/bin"; printf '#!/bin/sh\necho propio\n' > "$H_LB2/.local/bin/ob"
+env HOME="$H_LB2" sh "$ROOT/scripts/link-bins.sh"
+assert_eq "link-bins: un ob propio (archivo) no se pisa" "propio" "$(sh "$H_LB2/.local/bin/ob")"
 
 # --- ob_unsaved_kind: QUÉ quedó sin guardar, no sólo si quedó algo -------------------------
 # El aviso imperativo de arranque ("antes de seguir con lo que te pida el usuario") sólo se
@@ -1020,26 +1038,38 @@ TMPQ=$(mktemp -d)
 mkdir -p "$TMPQ/.config/one-brain/queue"
 printf '{"type":"avance","title":"T","content_md":"C"}' > "$TMPQ/.config/one-brain/queue/queued-block"
 printf 'ob_token_fake_de_test' > "$TMPQ/.config/one-brain/token"
+# Se compara contra una corrida igual SIN cola, no contra un tope fijo: la CI corre todo a la vez y
+# con carga un arranque de ~3s pasaba de 5 (falló así en el PR #92, sin tocar el plugin). La carga
+# afecta a las dos corridas por igual; un flush que bloquea suma otros ~3s y sólo aparece en la segunda.
+TMPB=$(mktemp -d)
+mkdir -p "$TMPB/.config/one-brain"
+printf 'ob_token_fake_de_test' > "$TMPB/.config/one-brain/token"
 T0=$(date +%s)
+printf '{"session_id":"blk0","source":"startup"}' \
+  | HOME="$TMPB" PATH="$FAKEBIN:$PATH" ONE_BRAIN_URL="http://127.0.0.1:9" sh "$ROOT/scripts/session-start.sh" >/dev/null 2>&1
+T1=$(date +%s)
 printf '{"session_id":"blk1","source":"startup"}' \
   | HOME="$TMPQ" PATH="$FAKEBIN:$PATH" ONE_BRAIN_URL="http://127.0.0.1:9" sh "$ROOT/scripts/session-start.sh" >/dev/null 2>&1
-T1=$(date +%s)
-ELAPSED=$((T1 - T0))
-[ "$ELAPSED" -lt 5 ]; assert_eq "session-start no bloquea por el flush (curl fake 3s, total < 5s)" 0 "$?"
+T2=$(date +%s)
+EXTRA=$(( (T2 - T1) - (T1 - T0) ))
+[ "$EXTRA" -lt 2 ]; assert_eq "session-start no bloquea por el flush (curl fake 3s, la cola suma < 2s)" 0 "$?"
 
+# onebrain-save es `ob guardar` desde la fase 1 del CLI (27-nov-2026): valida el título (3 letras o
+# más, el mismo mínimo del servidor) antes de encolar. Por eso los títulos de acá son "Tit" y no "T":
+# con "T" el servidor lo rechazaba igual, sólo que más tarde.
 # --- onebrain-save: sin --area, el payload NO debe forzar "area":"" (rompe la herencia de
 # area del autor en el server, que usa `input.area ?? user.area` — ?? no cae sobre "").
 # Se prueba con el bin REAL, sin token, así el payload se puede inspeccionar en la cola en
 # vez de mockear un server.
 SAVEBIN="$ROOT/core/bin/onebrain-save"
 export HOME="$(mktemp -d)"
-"$SAVEBIN" --type avance --title "T" --content "C" >/dev/null 2>&1
+"$SAVEBIN" --type avance --title "Tit" --content "C" >/dev/null 2>&1
 QFILE_NOAREA=$(ls "$(ob_queue_dir)"/queued-* 2>/dev/null | head -n1)
 grep -q '"area"' "$QFILE_NOAREA"
 assert_eq "onebrain-save sin --area: el payload NO incluye la clave area" 1 "$?"
 
 export HOME="$(mktemp -d)"
-"$SAVEBIN" --type avance --title "T" --content "C" --area ventas >/dev/null 2>&1
+"$SAVEBIN" --type avance --title "Tit" --content "C" --area ventas >/dev/null 2>&1
 QFILE_AREA=$(ls "$(ob_queue_dir)"/queued-* 2>/dev/null | head -n1)
 grep -q '"area":"ventas"' "$QFILE_AREA"
 assert_eq "onebrain-save con --area ventas: el payload incluye area:ventas" 0 "$?"
@@ -1052,7 +1082,7 @@ assert_eq "onebrain-save con --area ventas: el payload incluye area:ventas" 0 "$
 # en la cola en vez de montar un server.
 SUP_UUID="8f3d0a1e-2b4c-4d6e-9f01-23456789abcd"
 export HOME="$(mktemp -d)"
-"$SAVEBIN" --type decision --title "T" --content "C" --supersedes "$SUP_UUID" >/dev/null 2>&1
+"$SAVEBIN" --type decision --title "Tit" --content "C" --supersedes "$SUP_UUID" >/dev/null 2>&1
 QFILE_SUP=$(ls "$(ob_queue_dir)"/queued-* 2>/dev/null | head -n1)
 grep -q "\"supersedes\":\"$SUP_UUID\"" "$QFILE_SUP" 2>/dev/null
 assert_eq "onebrain-save --supersedes <uuid>: el payload lo incluye" 0 "$?"
@@ -1060,7 +1090,7 @@ assert_eq "onebrain-save --supersedes <uuid>: el payload lo incluye" 0 "$?"
 # Sin el flag, la clave NO va: el server valida `supersedes` como uuid, así que mandar "" sería
 # un 400 en cada guardado normal (mismo razonamiento que --area, distinto motivo).
 export HOME="$(mktemp -d)"
-"$SAVEBIN" --type avance --title "T" --content "C" >/dev/null 2>&1
+"$SAVEBIN" --type avance --title "Tit" --content "C" >/dev/null 2>&1
 QFILE_NOSUP=$(ls "$(ob_queue_dir)"/queued-* 2>/dev/null | head -n1)
 grep -q '"supersedes"' "$QFILE_NOSUP" 2>/dev/null
 assert_eq "onebrain-save sin --supersedes: el payload NO incluye la clave" 1 "$?"
@@ -1069,7 +1099,7 @@ assert_eq "onebrain-save sin --supersedes: el payload NO incluye la clave" 1 "$?
 # se encola, así que el usuario perdería la memoria entera por un id mal copiado. Fallar antes
 # de armar el payload deja la memoria intacta para reintentar con el id bueno.
 export HOME="$(mktemp -d)"
-ERR_SUP=$("$SAVEBIN" --type decision --title "T" --content "C" --supersedes "la-decision-vieja" 2>&1 >/dev/null)
+ERR_SUP=$("$SAVEBIN" --type decision --title "Tit" --content "C" --supersedes "la-decision-vieja" 2>&1 >/dev/null)
 assert_eq "--supersedes con valor que no es uuid => exit 2" 2 "$?"
 printf '%s' "$ERR_SUP" | grep -qi 'uuid'
 assert_eq "el error explica que se espera un uuid (no 'opción desconocida')" 0 "$?"
@@ -1079,33 +1109,34 @@ assert_eq "uuid inválido: no encola nada (no se guarda a medias)" 0 "$CNT_SUP"
 # El server contesta 200 con `warning` cuando el id existe pero no invalidó nada (no es una
 # decisión, o es de otro cerebro). Tragarse ese warning es exactamente el bug que estamos
 # arreglando: el usuario creería que reemplazó la decisión vieja y quedarían las dos vigentes.
-FAKE_W=$(mktemp -d)
-cat > "$FAKE_W/curl" <<'FAKEWARN'
-#!/bin/sh
-printf '{"entry_id":"entry-nuevo-1","linked_entities":[],"warning":"supersedes: no se encontró una decisión con ese id en este cerebro; nada fue reemplazado."}\n200'
-FAKEWARN
-chmod +x "$FAKE_W/curl"
+# Desde la fase 1 del CLI (27-nov-2026) onebrain-save es `ob guardar`, que habla MCP con fetch:
+# el server falso es un /api/mcp (mcp-falso.py) y no un curl de mentira en el PATH.
+# mcp_falso <json que devuelve la tool>: deja la URL en MCP_URL y el proceso en MCP_PID.
+mcp_falso() {
+  _mf=$(mktemp)
+  python3 "$DIR/mcp-falso.py" "$1" > "$_mf" 2>/dev/null & MCP_PID=$!
+  _n=0; while [ "$_n" -lt 100 ] && [ ! -s "$_mf" ]; do sleep 0.05; _n=$((_n + 1)); done
+  MCP_URL="http://127.0.0.1:$(head -n 1 "$_mf")"; rm -f "$_mf"
+}
+mcp_falso '{"entry_id":"entry-nuevo-1","linked_entities":[],"warning":"supersedes: no se encontró una decisión con ese id en este cerebro; nada fue reemplazado."}'
 H_W=$(mktemp -d); mkdir -p "$H_W/.config/one-brain"
 printf 'ob_token_fake_de_test' > "$H_W/.config/one-brain/token"
-ERR_W=$(env HOME="$H_W" PATH="$FAKE_W:$PATH" "$SAVEBIN" --type decision --title "T" --content "C" --supersedes "$SUP_UUID" 2>&1 >/dev/null)
+ERR_W=$(env HOME="$H_W" ONE_BRAIN_URL="$MCP_URL" "$SAVEBIN" --type decision --title "Tit" --content "C" --supersedes "$SUP_UUID" 2>&1 >/dev/null)
 printf '%s' "$ERR_W" | grep -q 'nada fue reemplazado'
 assert_eq "el warning del server (no invalidó nada) se muestra, no se traga" 0 "$?"
-OUT_W=$(env HOME="$H_W" PATH="$FAKE_W:$PATH" "$SAVEBIN" --type decision --title "T" --content "C" --supersedes "$SUP_UUID" 2>/dev/null)
+OUT_W=$(env HOME="$H_W" ONE_BRAIN_URL="$MCP_URL" "$SAVEBIN" --type decision --title "Tit" --content "C" --supersedes "$SUP_UUID" 2>/dev/null)
 assert_eq "con warning, igual imprime el entry_id (el save fue OK)" "entry-nuevo-1" "$OUT_W"
-env HOME="$H_W" PATH="$FAKE_W:$PATH" "$SAVEBIN" --type decision --title "T" --content "C" --supersedes "$SUP_UUID" >/dev/null 2>&1
+env HOME="$H_W" ONE_BRAIN_URL="$MCP_URL" "$SAVEBIN" --type decision --title "Tit" --content "C" --supersedes "$SUP_UUID" >/dev/null 2>&1
 assert_eq "guardado con warning => exit 0 (el aviso no convierte el éxito en falla)" 0 "$?"
+kill "$MCP_PID" 2>/dev/null
 
 # Y el camino normal (200 sin warning) sigue mudo en stderr y con exit 0: el aviso nuevo no
 # puede empezar a hablar en cada guardado.
-FAKE_OK=$(mktemp -d)
-cat > "$FAKE_OK/curl" <<'FAKEOK'
-#!/bin/sh
-printf '{"entry_id":"entry-limpio-2","linked_entities":[]}\n200'
-FAKEOK
-chmod +x "$FAKE_OK/curl"
-ERR_OK=$(env HOME="$H_W" PATH="$FAKE_OK:$PATH" "$SAVEBIN" --type avance --title "T" --content "C" 2>&1 >/dev/null)
+mcp_falso '{"entry_id":"entry-limpio-2","linked_entities":[]}'
+ERR_OK=$(env HOME="$H_W" ONE_BRAIN_URL="$MCP_URL" "$SAVEBIN" --type avance --title "Tit" --content "C" 2>&1 >/dev/null)
 assert_eq "guardado normal => exit 0" 0 "$?"
 assert_eq "guardado normal => stderr vacío" "" "$ERR_OK"
+kill "$MCP_PID" 2>/dev/null
 
 # --- ob_flush_queue: reapea inflight-* huérfanos (proceso murió entre el claim-by-rename y el
 # save) — sin esto quedaban en inflight-* PARA SIEMPRE, el glob del loop solo toma queued-*.
@@ -1221,7 +1252,7 @@ export HOME="$(mktemp -d)"
 assert_eq "--help no encola nada" 0 "$(ls "$(ob_queue_dir)" 2>/dev/null | wc -l | tr -d ' ')"
 # Control: en la misma cola, un guardado sin token SÍ encola. Sin esto, el 0 de arriba pasaría
 # también si la ruta de la cola estuviera mal.
-"$SAVE_BIN" --title T --content C >/dev/null 2>&1
+"$SAVE_BIN" --title Tit --content C >/dev/null 2>&1
 assert_eq "control: un guardado sin token encola en esa misma cola" 1 "$(ls "$(ob_queue_dir)" 2>/dev/null | wc -l | tr -d ' ')"
 
 # --- onebrain-save: --cierra-tareas y --sin-cambios-en-tareas llegan al payload ---
@@ -1230,19 +1261,19 @@ assert_eq "control: un guardado sin token encola en esa misma cola" 1 "$(ls "$(o
 # se inspecciona en la cola.
 T_ID1="11111111-1111-4111-8111-111111111111"; T_ID2="22222222-2222-4222-8222-222222222222"
 export HOME="$(mktemp -d)"
-"$SAVE_BIN" --type avance --title "T" --content "C" --cierra-tareas "$T_ID1,$T_ID2" >/dev/null 2>&1
+"$SAVE_BIN" --type avance --title "Tit" --content "C" --cierra-tareas "$T_ID1,$T_ID2" >/dev/null 2>&1
 QF=$(ls "$(ob_queue_dir)"/queued-* 2>/dev/null | head -n1)
 grep -q "\"cierra_tareas\":\[\"$T_ID1\",\"$T_ID2\"\]" "$QF" 2>/dev/null
 assert_eq "--cierra-tareas id1,id2: el payload trae cierra_tareas con los dos ids" 0 "$?"
 grep -q '"sin_cambios_en_tareas"' "$QF" 2>/dev/null
 assert_eq "--cierra-tareas solo: el payload NO trae sin_cambios_en_tareas" 1 "$?"
 export HOME="$(mktemp -d)"
-"$SAVE_BIN" --type decision --title "T" --content "C" --sin-cambios-en-tareas >/dev/null 2>&1
+"$SAVE_BIN" --type decision --title "Tit" --content "C" --sin-cambios-en-tareas >/dev/null 2>&1
 QF=$(ls "$(ob_queue_dir)"/queued-* 2>/dev/null | head -n1)
 grep -q '"sin_cambios_en_tareas":true' "$QF" 2>/dev/null
 assert_eq "--sin-cambios-en-tareas: el payload trae sin_cambios_en_tareas:true" 0 "$?"
 export HOME="$(mktemp -d)"
-"$SAVE_BIN" --type avance --title "T" --content "C" >/dev/null 2>&1
+"$SAVE_BIN" --type avance --title "Tit" --content "C" >/dev/null 2>&1
 QF=$(ls "$(ob_queue_dir)"/queued-* 2>/dev/null | head -n1)
 grep -qE '"cierra_tareas"|"sin_cambios_en_tareas"' "$QF" 2>/dev/null
 assert_eq "sin flags de tareas: el payload no trae ninguna de las dos claves" 1 "$?"
@@ -1684,10 +1715,15 @@ case "$DEFAULT_MCP" in
   https://*) PASS=$((PASS+1)) ;;
   *) FAIL=$((FAIL+1)); printf 'FAIL: .mcp.json no usa ${ONE_BRAIN_URL:-...} en la url (leido=%s)\n' "$DEFAULT_MCP" ;;
 esac
-for f in core/scripts/session-start-lib.sh core/scripts/capture-lib.sh core/scripts/doctor-lib.sh core/bin/onebrain-token core/bin/onebrain-save core/bin/onebrain-constitution; do
+for f in core/scripts/session-start-lib.sh core/scripts/capture-lib.sh core/scripts/doctor-lib.sh core/bin/onebrain-token core/bin/onebrain-constitution; do
   D=$(sed -n 's|.*ONE_BRAIN_URL:-\([^}]*\)}.*|\1|p' "$ROOT/$f" | head -1)
   assert_eq "$f usa el mismo dominio por default que .mcp.json" "$DEFAULT_MCP" "$D"
 done
+# onebrain-save es `ob guardar` (fase 1 del CLI): el dominio por defecto vive en ob, que lee la
+# misma ONE_BRAIN_URL.
+D=$(sed -n 's|^const URL_POR_DEFECTO = "\([^"]*\)";|\1|p' "$ROOT/core/bin/ob")
+assert_eq "core/bin/ob usa el mismo dominio por default que .mcp.json" "$DEFAULT_MCP" "$D"
+grep -q 'env.ONE_BRAIN_URL' "$ROOT/core/bin/ob"; assert_eq "core/bin/ob lee ONE_BRAIN_URL" 0 "$?"
 
 # --- doctor: un 403 de challenge NO es un token vencido -------------------------------------
 # El 29-jul-2026 la defensa automática de Vercel bloqueó el dominio propio y TODO devolvió 403.
@@ -1785,6 +1821,10 @@ assert_eq "el core resuelve el nombre del programa host en un solo lugar" 0 "$?"
 if sh "$DIR/session-start-test.sh" >/dev/null 2>&1; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); printf 'FAIL: session-start-test.sh\n'; fi
 # ?repo= en /api/resume: con remote, sin git, sin remote y con caracteres raros (también levanta mock).
 if sh "$DIR/resume-repo-test.sh" >/dev/null 2>&1; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); printf 'FAIL: resume-repo-test.sh — corrélo suelto: sh plugin/tests/resume-repo-test.sh\n'; fi
+# La card viva desde el plugin (en-vivo.sh + hooks.json): HOME falso y curl falso, sin red.
+if sh "$DIR/en-vivo-test.sh" >/dev/null 2>&1; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); printf 'FAIL: en-vivo-test.sh — corrélo suelto: sh plugin/tests/en-vivo-test.sh\n'; fi
+# Aprobar permisos desde el celular (permiso.sh + hooks.json, #14 de la vuelta 7): curl falso, sin red.
+if sh "$DIR/permiso-test.sh" >/dev/null 2>&1; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); printf 'FAIL: permiso-test.sh — corrélo suelto: sh plugin/tests/permiso-test.sh\n'; fi
 
 # Sincronía de core/ con las copias vendorizadas. Vive en tests/ del repo, pero hasta ahora no
 # lo invocaba NADIE —ni esta batería, ni CI, ni el publish— o sea que la garantía dependía de

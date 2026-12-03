@@ -34,7 +34,9 @@ DESTINO="$HOME/.local/bin"
 [ -d "$ORIGEN" ] || exit 0
 mkdir -p "$DESTINO" 2>/dev/null || exit 0
 
-for bin in "$ORIGEN"/onebrain-*; do
+# `ob` (el CLI, fase 1 del 27-nov-2026) va con los onebrain-*. Si la línea de alta ya dejó un `ob`
+# propio en ~/.local/bin (un archivo, no un symlink a la caché), gana ése: regla 1 de abajo.
+for bin in "$ORIGEN"/onebrain-* "$ORIGEN/ob"; do
   [ -f "$bin" ] || continue
   nombre=$(basename "$bin")
   link="$DESTINO/$nombre"

@@ -8,12 +8,45 @@
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/en-vivo.sh", "timeout": 5, "async": true }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/en-vivo.sh", "timeout": 5, "async": true }
+        ]
+      }
+    ],
     "Stop": [
       {
         "matcher": "",
         "hooks": [
           { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/stop-guard.sh" },
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/semana-stop.sh" }
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/semana-stop.sh" },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/en-vivo.sh", "timeout": 5 }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/permiso.sh", "timeout": 300 }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt",
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/en-vivo.sh", "timeout": 5, "async": true }
         ]
       }
     ]

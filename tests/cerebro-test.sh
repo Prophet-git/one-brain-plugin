@@ -66,13 +66,19 @@ printf 'ob_prophet_aaaa1111' > "$H/.config/one-brain/token"
 OTRO="$TMP/otro-cerebro"; mkdir -p "$OTRO"
 printf 'ob_elprofeta_bbbb2222' > "$OTRO/token"
 
+# onebrain-save es `ob guardar` desde la fase 1 del CLI (27-nov-2026): guarda por el MCP
+# (/api/mcp) y valida tipo y título antes de mandar (por eso --type avance y un título de 3 letras o
+# más, lo mismo que exige el servidor). Con
+# este server falso, que contesta {} a todo, ob no recibe una respuesta MCP y encola: alcanza para
+# ver con qué llave y con qué cerebro salió el pedido. La cola de shell (ob_try_save) sigue por
+# /api/entry.
 # Tokens que llegaron a <ruta>, uno por línea, sin repetir.
 tokens_en() { grep " $1 " "$LOG" | awk '{print $3}' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
 
 # --- 1. onebrain-save con ONE_BRAIN_TOKEN_FILE -----------------------------------------------
 HOME="$H" ONE_BRAIN_URL="$URL" ONE_BRAIN_TOKEN_FILE="$OTRO/token" \
-  sh "$ROOT/core/bin/onebrain-save" --type aprendizaje --title "t" --content "c" --entities "x" >/dev/null 2>&1
-assert_eq "onebrain-save usa ONE_BRAIN_TOKEN_FILE" "ob_elprofeta_bbbb2222" "$(tokens_en /api/entry)"
+  sh "$ROOT/core/bin/onebrain-save" --type avance --title "título" --content "c" --entities "x" >/dev/null 2>&1
+assert_eq "onebrain-save usa ONE_BRAIN_TOKEN_FILE" "ob_elprofeta_bbbb2222" "$(tokens_en /api/mcp)"
 : > "$LOG"
 
 # --- 2. la cola (ob_try_save) con ONE_BRAIN_TOKEN_FILE ---------------------------------------
@@ -83,14 +89,14 @@ assert_eq "la cola reintenta con ONE_BRAIN_TOKEN_FILE" "ob_elprofeta_bbbb2222" "
 
 # --- 3. onebrain-save con ONE_BRAIN_STATE_DIR (lo que ya andaba, que no se rompa) -----------
 HOME="$H" ONE_BRAIN_URL="$URL" ONE_BRAIN_STATE_DIR="$OTRO" \
-  sh "$ROOT/core/bin/onebrain-save" --type aprendizaje --title "t" --content "c" --entities "x" >/dev/null 2>&1
-assert_eq "onebrain-save usa ONE_BRAIN_STATE_DIR" "ob_elprofeta_bbbb2222" "$(tokens_en /api/entry)"
+  sh "$ROOT/core/bin/onebrain-save" --type avance --title "título" --content "c" --entities "x" >/dev/null 2>&1
+assert_eq "onebrain-save usa ONE_BRAIN_STATE_DIR" "ob_elprofeta_bbbb2222" "$(tokens_en /api/mcp)"
 : > "$LOG"
 
 # --- 4. sin nada: el cerebro por defecto, como siempre -----------------------------------------
 HOME="$H" ONE_BRAIN_URL="$URL" \
-  sh "$ROOT/core/bin/onebrain-save" --type aprendizaje --title "t" --content "c" --entities "x" >/dev/null 2>&1
-assert_eq "sin variables: el cerebro por defecto" "ob_prophet_aaaa1111" "$(tokens_en /api/entry)"
+  sh "$ROOT/core/bin/onebrain-save" --type avance --title "título" --content "c" --entities "x" >/dev/null 2>&1
+assert_eq "sin variables: el cerebro por defecto" "ob_prophet_aaaa1111" "$(tokens_en /api/mcp)"
 : > "$LOG"
 
 # --- 5. los comandos en Node resuelven el mismo archivo que el shell --------------------------
@@ -139,8 +145,8 @@ assert_eq ".onebrain sin llave: el MCP no manda token" "{}" "$HDR"
 HDR=$(cd "$REPO/sub" && HOME="$H" ONE_BRAIN_TOKEN=ob_prophet_aaaa1111 sh "$ROOT/scripts/headers.sh" 2>/dev/null)
 assert_eq ".onebrain sin llave: ONE_BRAIN_TOKEN de otro cerebro tampoco" "{}" "$HDR"
 assert_eq ".onebrain sin llave: el cajón no hereda el token de la Mac" "no" "$([ -e "$CAJON/token" ] && echo si || echo no)"
-(cd "$REPO/sub" && HOME="$H" ONE_BRAIN_URL="$URL" sh "$ROOT/core/bin/onebrain-save" --type aprendizaje --title "t" --content "c" --entities "x" >/dev/null 2>&1)
-assert_eq ".onebrain sin llave: onebrain-save no manda nada" "" "$(tokens_en /api/entry)"
+(cd "$REPO/sub" && HOME="$H" ONE_BRAIN_URL="$URL" sh "$ROOT/core/bin/onebrain-save" --type avance --title "título" --content "c" --entities "x" >/dev/null 2>&1)
+assert_eq ".onebrain sin llave: onebrain-save no manda nada" "" "$(tokens_en /api/mcp)$(tokens_en /api/entry)"
 assert_eq ".onebrain sin llave: queda en la cola de ESE cerebro" "1" "$(ls "$CAJON/queue" 2>/dev/null | wc -l | tr -d ' ')"
 LINEA=$(cd "$REPO" && HOME="$H" sh -c '. "$1/core/scripts/state-dir.sh"; ob_linea_cerebro' _ "$ROOT")
 assert_eq ".onebrain sin llave: el arranque avisa" "1" "$(printf '%s' "$LINEA" | grep -c 'no tiene su llave')"
@@ -160,9 +166,9 @@ assert_eq "token set: en una carpeta de elprofeta no acepta un token de otro cer
 HDR=$(cd "$REPO/sub/hondo" && HOME="$H" sh "$ROOT/scripts/headers.sh" 2>/dev/null)
 assert_eq ".onebrain: el MCP manda la llave de elprofeta y el cerebro" \
   '{"Authorization":"Bearer ob_elprofeta_bbbb2222","x-onebrain-client":"claude-code","x-onebrain-cerebro":"elprofeta"}' "$HDR"
-(cd "$REPO/sub" && HOME="$H" ONE_BRAIN_URL="$URL" sh "$ROOT/core/bin/onebrain-save" --type aprendizaje --title "t" --content "c" --entities "x" >/dev/null 2>&1)
-assert_eq ".onebrain: onebrain-save usa la llave de elprofeta" "ob_elprofeta_bbbb2222" "$(tokens_en /api/entry)"
-assert_eq ".onebrain: onebrain-save manda el cerebro de la carpeta" "elprofeta" "$(cerebros_en /api/entry)"
+(cd "$REPO/sub" && HOME="$H" ONE_BRAIN_URL="$URL" sh "$ROOT/core/bin/onebrain-save" --type avance --title "título" --content "c" --entities "x" >/dev/null 2>&1)
+assert_eq ".onebrain: onebrain-save usa la llave de elprofeta" "ob_elprofeta_bbbb2222" "$(tokens_en /api/mcp)"
+assert_eq ".onebrain: onebrain-save manda el cerebro de la carpeta" "elprofeta" "$(cerebros_en /api/mcp)"
 : > "$LOG"
 (cd "$REPO" && HOME="$H" ONE_BRAIN_URL="$URL" sh -c '. "$1/core/scripts/capture-lib.sh"; ob_flush_queue' "$ROOT/core/scripts/capture-lib.sh" "$ROOT" >/dev/null 2>&1)
 assert_eq ".onebrain: la cola de elprofeta sale con su llave" "ob_elprofeta_bbbb2222" "$(tokens_en /api/entry)"
@@ -171,8 +177,8 @@ LINEA=$(cd "$REPO/sub" && HOME="$H" sh -c '. "$1/core/scripts/state-dir.sh"; ob_
 assert_eq ".onebrain: la línea del arranque" "One Brain · Team: elprofeta (por .onebrain)" "$LINEA"
 LINEA=$(cd "$TMP" && HOME="$H" sh -c '. "$1/core/scripts/state-dir.sh"; ob_linea_cerebro' _ "$ROOT")
 assert_eq "sin .onebrain: la línea de siempre" "One Brain · Team: prophet" "$LINEA"
-(cd "$TMP" && HOME="$H" ONE_BRAIN_URL="$URL" sh "$ROOT/core/bin/onebrain-save" --type aprendizaje --title "t" --content "c" --entities "x" >/dev/null 2>&1)
-assert_eq "sin .onebrain: el cerebro por defecto, sin header de cerebro" "ob_prophet_aaaa1111 -" "$(tokens_en /api/entry) $(cerebros_en /api/entry)"
+(cd "$TMP" && HOME="$H" ONE_BRAIN_URL="$URL" sh "$ROOT/core/bin/onebrain-save" --type avance --title "título" --content "c" --entities "x" >/dev/null 2>&1)
+assert_eq "sin .onebrain: el cerebro por defecto, sin header de cerebro" "ob_prophet_aaaa1111 -" "$(tokens_en /api/mcp) $(cerebros_en /api/mcp)"
 : > "$LOG"
 
 # --- 10. .onebrain que nombra el cerebro por defecto: el cajón de siempre ----------------------
@@ -192,8 +198,8 @@ assert_eq "arranque con .onebrain: fija el cajón para Bash" "export ONE_BRAIN_S
 : > "$ENVF"
 (cd "$TMP" && HOME="$H" CLAUDE_ENV_FILE="$ENVF" OB_CWD="$TMP" sh -c '. "$1/core/scripts/capture-lib.sh"; . "$1/core/scripts/session-start-lib.sh"; ob_fijar_cerebro_de_sesion' "$ROOT/core/scripts/capture-lib.sh" "$ROOT")
 assert_eq "arranque sin .onebrain: no fija nada" "" "$(cat "$ENVF")"
-(cd "$TMP/otro-cerebro" && HOME="$H" ONE_BRAIN_STATE_DIR="$CAJON" ONE_BRAIN_URL="$URL" sh "$ROOT/core/bin/onebrain-save" --type aprendizaje --title "t" --content "c" --entities "x" >/dev/null 2>&1)
-assert_eq "fijado: un cd a otra carpeta sigue guardando en elprofeta" "ob_elprofeta_bbbb2222" "$(tokens_en /api/entry)"
+(cd "$TMP/otro-cerebro" && HOME="$H" ONE_BRAIN_STATE_DIR="$CAJON" ONE_BRAIN_URL="$URL" sh "$ROOT/core/bin/onebrain-save" --type avance --title "título" --content "c" --entities "x" >/dev/null 2>&1)
+assert_eq "fijado: un cd a otra carpeta sigue guardando en elprofeta" "ob_elprofeta_bbbb2222" "$(tokens_en /api/mcp)"
 : > "$LOG"
 
 # --- 12. usar escribe .onebrain en la raíz del repo --------------------------------------------

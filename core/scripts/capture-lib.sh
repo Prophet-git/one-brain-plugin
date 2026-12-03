@@ -672,6 +672,8 @@ ob_unsaved_kind() {
     }
     /"name":"[^"]*brain_save"/                                     { w=0; u=0; s=1; split("", vistos); next }
     /"name":"Bash"/ && /onebrain-save --/                          { w=0; u=0; s=1; split("", vistos); next }
+    # El CLI ob (fase 1, 27-nov-2026): `ob guardar -t …` es el guardado real; leer el archivo no.
+    /"name":"Bash"/ && /(^|[^A-Za-z0-9_\/.-])ob guardar -/         { w=0; u=0; s=1; split("", vistos); next }
     /"name":"Edit"/ || /"name":"Write"/                            { w++; next }
     /"name":"Bash"/ && (/git commit/ || /vercel --prod/ || /vercel deploy/) { w++; next }
     /"type":"user"/ && /"role":"user"/ && !/"tool_result"/ {

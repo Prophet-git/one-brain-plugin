@@ -1,9 +1,12 @@
 #!/bin/sh
-# onebrain-resolve-pending <session-id>: borra la marca pending-<session-id> tras un guardado
-# CONFIRMADO. La skill session-capture la corre SOLO cuando el rescate de una sesión anterior
-# se guardó bien (brain_save/onebrain-save devolvieron entry_id); si el guardado falló, NO se
-# llama — el aviso de SessionStart debe seguir insistiendo en el próximo arranque.
+# onebrain-resolve-pending <session-id>: envoltorio de `ob resolver-pendiente` (fase 1 del CLI ob).
+# Borra la marca pending-<session-id> tras un guardado CONFIRMADO. La skill session-capture la corre
+# SOLO cuando el rescate de una sesión anterior se guardó bien; si el guardado falló, NO se llama.
+# Sin Node lo hace la función de capture-lib.sh, que es lo mismo en sh.
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$DIR/../scripts/capture-lib.sh"
 [ -n "$1" ] || { echo "onebrain-resolve-pending: falta <session-id>" >&2; exit 2; }
+if command -v node >/dev/null 2>&1; then
+  ONE_BRAIN_STATE_DIR="$(ob_config_dir)" exec node "$DIR/ob" resolver-pendiente "$1"
+fi
 ob_resolve_pending "$1"
