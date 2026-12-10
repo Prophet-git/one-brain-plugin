@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "one-brain",
-  "version": "0.1.2234",
+  "version": "0.1.2236",
   "description": "Your team's memory and tasks for any agent: context when a session starts, and decisions saved with their author and date.",
   "author": {
     "name": "Prophet",

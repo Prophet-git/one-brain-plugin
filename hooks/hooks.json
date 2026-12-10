@@ -6,7 +6,8 @@
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/session-start.sh" },
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/tarea-arranque.sh", "timeout": 5 },
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-arranque.mjs\"", "timeout": 5 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-arranque.mjs\"", "timeout": 5 },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/actualizar-agentes.mjs\"", "timeout": 5 }
         ]
       }
     ],
