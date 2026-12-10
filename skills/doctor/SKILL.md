@@ -9,10 +9,10 @@ Diagnosticás la instalación de esta máquina y devolvés un veredicto claro co
 
 ## Qué hacés
 
-1. Corré en Bash: `onebrain-doctor` (ya está en el PATH del plugin).
+1. Corré en Bash: `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-doctor"` (con esa ruta, entre comillas).
    Devuelve una línea por chequeo con el formato `clave|estado|detalle`, donde estado es `ok`, `aviso` o `falla`.
 
-   Además, si el comando existe, corré `onebrain-semana-push --estado`: devuelve UNA línea más con el mismo formato (`semana|ok|...` o `semana|aviso|...`).
+   Además, si el comando existe, corré `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-semana-push" --estado`: devuelve UNA línea más con el mismo formato (`semana|ok|...` o `semana|aviso|...`).
 
 2. Leé la salida y armá el reporte. Los chequeos son:
    - **token** — si hay credencial guardada en esta máquina.
@@ -45,7 +45,7 @@ Primero **el veredicto en una línea**: "está todo bien" o "encontré N problem
 | `captura` en `aviso` | No es un problema: hay trabajo de sesiones anteriores esperando destilarse. Ofrecele guardarlo ahora |
 | `conexion` 401/403 | El token no vale más: pedir uno nuevo y volver a conectar |
 | `conexion` sin respuesta | Probar la red/VPN y reintentar; si sigue, avisarle al operador |
-| `semana` en `aviso` | Correlo vos: `onebrain-semana-push --ahora` (sube lo pendiente y dice en una línea qué pasó). Si dice que falta `python3`, el arreglo es `xcode-select --install`; si dice que falta el token, el mismo arreglo que `token`. Si el server sigue rechazando, actualizar el plugin (abajo) |
+| `semana` en `aviso` | Correlo vos: `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-semana-push" --ahora` (sube lo pendiente y dice en una línea qué pasó). Si dice que falta `python3`, el arreglo es `xcode-select --install`; si dice que falta el token, el mismo arreglo que `token`. Si el server sigue rechazando, actualizar el plugin (abajo) |
 | `version` en `aviso` | Reiniciar Claude Code. Actualizó el plugin con la sesión abierta: quedó corriendo la versión vieja y los comandos nuevos no están disponibles. No hace falta volver a instalar nada |
 
 Si todo dio `ok`, decilo derecho y agregá que si igual no ve nada guardado, reinicie la sesión para que el conector tome el token.

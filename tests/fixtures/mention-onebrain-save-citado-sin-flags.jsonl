@@ -1,0 +1,2 @@
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/x/f.sh"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"cat \"/Users/x/.claude/plugins/cache/prophet/one-brain/0.1.9/comandos/onebrain-save\""}}]}}

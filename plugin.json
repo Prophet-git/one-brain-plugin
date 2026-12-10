@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "one-brain",
+  "version": "0.1.2231",
+  "description": "Your team's memory and tasks for any agent: context when a session starts, and decisions saved with their author and date.",
+  "author": {
+    "name": "Prophet",
+    "email": "team@prophet.lat",
+    "url": "https://prophet.lat"
+  },
+  "homepage": "https://onebrain.prophet.lat",
+  "repository": "https://github.com/Prophet-git/one-brain-plugin",
+  "keywords": [
+    "memory",
+    "team",
+    "context",
+    "tasks",
+    "mcp"
+  ]
+}

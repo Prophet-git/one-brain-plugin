@@ -57,8 +57,8 @@ Es una conversación corta y guiada, NO un formulario.
    Guardalo en `/tmp/one-brain-constitucion.md` con la tool Write. Mostrale el texto y
    preguntá si quiere ajustar algo. Iterá hasta que le cierre.
 
-4. **Guardala.** Corré en Bash: `onebrain-constitution set /tmp/one-brain-constitucion.md`
-   (el ejecutable ya está en el PATH del plugin).
+4. **Guardala.** Corré en Bash: `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-constitution" set /tmp/one-brain-constitucion.md`
+   (con esa ruta, entre comillas).
    - "constitución guardada" → confirmá que ya quedó y que a partir de ahora One Brain la
      usa como marco.
    - Si responde **403** ("sólo un admin puede editar la constitución") → avisá que la
@@ -94,7 +94,7 @@ Es una conversación corta y guiada, NO un formulario.
    Con el OK, guardá **uno por uno** en Bash:
 
    ```
-   onebrain-save --type conocimiento \
+   "${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-save" --type conocimiento \
      --title "<título corto y concreto>" \
      --content "<2-6 líneas autocontenidas>" \
      --entities "cliente,persona,tema"

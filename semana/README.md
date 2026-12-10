@@ -7,7 +7,7 @@ Sube las sesiones de Claude Code de esta Mac a la vista Semana de One Brain.
   minutos: ver `por_proyecto`) y sube a `/api/semana/bloques` sólo lo que cambió.
   Python 3.9 sin dependencias. Estado en `~/.onebrain/semana/` (`cache.json`, `ultimo-envio.json`,
   `rechazos.log`).
-- `../bin/onebrain-semana-push`: lo corre con el token del perfil. A mano sirve para ver qué subió.
+- `../comandos/onebrain-semana-push`: lo corre con el token del perfil. A mano sirve para ver qué subió.
 - `../scripts/semana-stop.sh`: el hook Stop. Lo lanza en segundo plano, como mucho una vez cada 10
   minutos, y no imprime nada. Sin `python3` o sin token no hace nada.
 

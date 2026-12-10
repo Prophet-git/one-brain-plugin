@@ -32,6 +32,14 @@ el comando terminó (una sesión que ya estaba abierta no lo ve).
 **Otra computadora:** en el panel, **Ajustes → Mis computadoras**, pedí un comando nuevo y
 corrélo en esa máquina. Cada computadora queda con su nombre y la podés dar de baja sola.
 
+**¿También usás la app de Claude?** (la web, la de escritorio o Cowork). Con Claude Code 2.1.335
+o más nuevo y un plan pago de claude.ai, sumás el conector desde la terminal:
+
+    claude mcp add --web one-brain https://onebrain.prophet.lat/api/mcp
+
+Queda en tu cuenta de claude.ai. La primera vez que lo uses, la app te pide entrar con tu cuenta
+de One Brain.
+
 ## Mantener el plugin al día
 
 El comando de instalación deja prendida la actualización automática, así que normalmente no

@@ -119,7 +119,7 @@ import json, sys
 h = json.load(open(sys.argv[1]))["hooks"]["PermissionRequest"]
 assert len(h) == 1 and h[0]["matcher"] == "Bash"
 x = h[0]["hooks"][0]
-assert x["command"] == "${CLAUDE_PLUGIN_ROOT}/scripts/permiso.sh" and x["timeout"] == 300 and not x.get("async") and "onFailure" not in x
+assert x["command"] == "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/permiso.sh" and x["timeout"] == 300 and not x.get("async") and "onFailure" not in x
 PY
 then ok "hooks.json registra PermissionRequest (Bash, 300 s, sin async ni onFailure)"; else bad "hooks.json registra PermissionRequest" "mirá $HOOKS"; fi
 

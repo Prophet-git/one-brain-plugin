@@ -671,7 +671,9 @@ ob_unsaved_kind() {
       return ""
     }
     /"name":"[^"]*brain_save"/                                     { w=0; u=0; s=1; split("", vistos); next }
-    /"name":"Bash"/ && /onebrain-save --/                          { w=0; u=0; s=1; split("", vistos); next }
+    # Las skills del plugin lo corren por ruta y entre comillas ("…/comandos/onebrain-save" --type …,
+    # 4-dic-2026): en el JSON del transcript esa comilla llega escapada, \" antes del espacio.
+    /"name":"Bash"/ && /onebrain-save(\\")? --/                    { w=0; u=0; s=1; split("", vistos); next }
     # El CLI ob (fase 1, 27-nov-2026): `ob guardar -t …` es el guardado real; leer el archivo no.
     /"name":"Bash"/ && /(^|[^A-Za-z0-9_\/.-])ob guardar -/         { w=0; u=0; s=1; split("", vistos); next }
     /"name":"Edit"/ || /"name":"Write"/                            { w++; next }

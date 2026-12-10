@@ -64,7 +64,7 @@ también: cuál queda lo decide ella.
 
 Se guarda igual que el resto, con `--type procedimiento`:
 
-`onebrain-save --type procedimiento --title "Despausar la base de Acme" --content "1. …" --entities "Acme"`
+`"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-save" --type procedimiento --title "Despausar la base de Acme" --content "1. …" --entities "Acme"`
 
 Prueba rápida antes de proponer: **si dentro de dos semanas nadie la buscaría, no va.** Ante
 la duda, no la guardes y decilo: es más barato perder una nota menor que ensuciar la memoria.
@@ -95,7 +95,7 @@ Al cierre, siempre: **proponer la tanda antes de escribir** (paso 3) y guardar s
 insistas.
 
 ## Qué hacés
-0. **Chequeá el feature.** Corré en Bash: `onebrain-feature auto-capture`. Si sale con exit 1
+0. **Chequeá el feature.** Corré en Bash: `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-feature" auto-capture`. Si sale con exit 1
    (el usuario desactivó "Captura automática" al cerrar sesión), NO hagas nada: terminá en silencio.
 1. Destilá los **avances y decisiones reales** de la sesión (o del transcript indicado). No trivialidades, no cada comando: lo que tenga señal.
 2. Para cada uno, armá un entry siguiendo el patrón de `brain_save`:
@@ -107,9 +107,9 @@ insistas.
    - Si nombra un proyecto con ficha: `cierra_tareas` con los ids de las tareas que cerró, o `sin_cambios_en_tareas: true` si no cerró ninguna (por Bash: `--cierra-tareas "id1,id2"` o `--sin-cambios-en-tareas`). Sin una de las dos el server lo rechaza y lista las tareas abiertas con su id: reenviá con lo que corresponda
    - `supersedes`: si reemplaza o CORRIGE una memoria anterior (de cualquier tipo, no sólo decisiones), su id. Si la vieja es de la misma persona va directo y gana la más nueva; si es de otra persona, va cuando ella confirma el reemplazo
 3. **Proponé** el/los resúmenes al usuario ANTES de escribir: "voy a guardar esto: […] · ¿ok / editás / descartás?".
-4. Con el OK → guardá cada entry corriendo en Bash el comando **`onebrain-save`** (canal Bash,
+4. Con el OK → guardá cada entry corriendo en Bash el comando **`"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-save"`** (canal Bash,
    funciona aunque la tool MCP esté deferred/no cargada todavía en la sesión):
-   `onebrain-save --type <type> --title "<title>" --content "<content_md>" --entities "a,b"`
+   `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-save" --type <type> --title "<title>" --content "<content_md>" --entities "a,b"`
    - Si imprime un `entry_id` → guardó OK. Reportalo.
    - Si dice **"el server rechazó la memoria"** (un 4xx: título vacío o demasiado largo, contenido
      que no pasa la validación) → **NO quedó encolado** y así no va a entrar nunca. Corregí lo que
@@ -126,7 +126,7 @@ insistas.
      señal de cuál vale. Si el bin avisa que no encontró esa decisión, el id estaba mal: la
      memoria nueva se guardó igual, pero la vieja sigue vigente — buscá el id bueno y decilo.
 5. Si el usuario descarta, no guardes. Si hubo varios frentes, varios entries. Si no hubo nada guardable, decilo y no inventes.
-6. **Si estabas actuando sobre un rescate** (el aviso de `SessionStart` que menciona un transcript de una sesión anterior sin guardar): el aviso solo trae la RUTA del transcript, no el session-id explícito — sacalo del nombre de archivo del transcript SIN la extensión `.jsonl` (ej: si la ruta es `.../abc-123-def.jsonl`, el session-id es `abc-123-def`). Una vez que el guardado quedó CONFIRMADO (entry_id devuelto), corré en Bash `onebrain-resolve-pending <session-id>` para borrar esa marca. Si el guardado FALLÓ o quedó encolado, **NO** la borres: tiene que seguir avisando hasta que se guarde de verdad. El aviso insiste hasta 3 arranques y después descarta la marca solo (la última vez lo dice explícitamente): si ves esa advertencia, es la última oportunidad de rescatar ese transcript — decíselo al usuario antes de seguir con otra cosa.
+6. **Si estabas actuando sobre un rescate** (el aviso de `SessionStart` que menciona un transcript de una sesión anterior sin guardar): el aviso solo trae la RUTA del transcript, no el session-id explícito — sacalo del nombre de archivo del transcript SIN la extensión `.jsonl` (ej: si la ruta es `.../abc-123-def.jsonl`, el session-id es `abc-123-def`). Una vez que el guardado quedó CONFIRMADO (entry_id devuelto), corré en Bash `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-resolve-pending" <session-id>` para borrar esa marca. Si el guardado FALLÓ o quedó encolado, **NO** la borres: tiene que seguir avisando hasta que se guarde de verdad. El aviso insiste hasta 3 arranques y después descarta la marca solo (la última vez lo dice explícitamente): si ves esa advertencia, es la última oportunidad de rescatar ese transcript — decíselo al usuario antes de seguir con otra cosa.
 
 ## Reglas
 - Nunca guardes datos personales sensibles ni secrets.

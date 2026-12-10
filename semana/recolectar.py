@@ -15,7 +15,7 @@ agentes de workflows); no simplificar sin mirar sus tests.
 
 Compatible con Python 3.9 (el que trae macOS) y sin dependencias. Estado en ~/.onebrain/semana/.
 
-Uso (lo lanza plugin/bin/onebrain-semana-push):
+Uso (lo lanza plugin/comandos/onebrain-semana-push):
   python3 recolectar.py            sube lo que cambió y dice en una línea qué subió
   python3 recolectar.py --aviso    una línea si Semana dejó de andar (arranque de sesión), o nada
   python3 recolectar.py --estado   la línea del doctor: semana|ok|... o semana|aviso|...

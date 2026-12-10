@@ -80,7 +80,7 @@ rm -rf "$H"
 if python3 - "$HOOKS" <<'PY'
 import json, sys
 h = json.load(open(sys.argv[1]))["hooks"]
-cmd = "${CLAUDE_PLUGIN_ROOT}/scripts/en-vivo.sh"
+cmd = "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/en-vivo.sh"
 def nuestros(ev):
     return [x for g in h.get(ev, []) for x in g.get("hooks", []) if x.get("command") == cmd]
 for ev in ("PreToolUse", "PostToolUse"):
@@ -106,7 +106,7 @@ rm -rf "$H"
 if python3 - "$HOOKS" <<'PY'
 import json, sys
 h = json.load(open(sys.argv[1]))["hooks"]
-g = [g for g in h.get("Notification", []) if any(x.get("command") == "${CLAUDE_PLUGIN_ROOT}/scripts/en-vivo.sh" for x in g.get("hooks", []))]
+g = [g for g in h.get("Notification", []) if any(x.get("command") == "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/en-vivo.sh" for x in g.get("hooks", []))]
 assert len(g) == 1 and g[0].get("matcher") == "permission_prompt"
 PY
 then ok "hooks.json registra Notification con permission_prompt"; else bad "hooks.json registra Notification con permission_prompt" "mirá $HOOKS"; fi

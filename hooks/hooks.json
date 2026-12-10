@@ -4,7 +4,17 @@
       {
         "matcher": "startup|resume|clear",
         "hooks": [
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/session-start.sh" }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/session-start.sh" },
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/tarea-arranque.sh", "timeout": 5 },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-arranque.mjs\"", "timeout": 5 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-prompt.mjs\"", "timeout": 5 }
         ]
       }
     ],
@@ -12,15 +22,21 @@
       {
         "matcher": "*",
         "hooks": [
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/en-vivo.sh", "timeout": 5, "async": true }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/en-vivo.sh", "timeout": 5, "async": true }
         ]
       }
     ],
     "PostToolUse": [
       {
+        "matcher": "mcp__.*__brain_tarea",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/core/en-vivo/tarea-auto.sh", "timeout": 5 }
+        ]
+      },
+      {
         "matcher": "*",
         "hooks": [
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/en-vivo.sh", "timeout": 5, "async": true }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/en-vivo.sh", "timeout": 5, "async": true }
         ]
       }
     ],
@@ -28,9 +44,10 @@
       {
         "matcher": "",
         "hooks": [
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/stop-guard.sh" },
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/semana-stop.sh" },
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/en-vivo.sh", "timeout": 5 }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/stop-guard.sh" },
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/semana-stop.sh" },
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/en-vivo.sh", "timeout": 5 },
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/tarea-stop.sh", "timeout": 15 }
         ]
       }
     ],
@@ -38,7 +55,7 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/permiso.sh", "timeout": 300 }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/permiso.sh", "timeout": 300 }
         ]
       }
     ],
@@ -46,7 +63,7 @@
       {
         "matcher": "permission_prompt",
         "hooks": [
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/en-vivo.sh", "timeout": 5, "async": true }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/en-vivo.sh", "timeout": 5, "async": true }
         ]
       }
     ]

@@ -20,7 +20,7 @@ preguntas literales) + un resumen legible (lo que se ve en el panel) + un destil
 - La URL del cerebro: `${ONE_BRAIN_URL:-https://onebrain.prophet.lat}`.
 
 ## Qué hacés
-0. **Chequeá el feature.** Corré en Bash: `onebrain-feature reuniones`. Si sale con exit 1
+0. **Chequeá el feature.** Corré en Bash: `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-feature" reuniones`. Si sale con exit 1
    (el usuario desactivó "Sincronizar reuniones"), NO hagas nada: terminá en silencio.
 1. **Ventana.** Pedí al cerebro las reuniones que YA están, para no re-bajar:
    `curl -s -H "Authorization: Bearer $(cat ~/.config/one-brain/token)" "$ONE_BRAIN_URL/api/meetings?source=granola"`

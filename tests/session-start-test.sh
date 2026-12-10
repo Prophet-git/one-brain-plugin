@@ -10,7 +10,7 @@ GOLDEN="$DIR/golden/session-start.txt"
 # El hook imprime la ruta ABSOLUTA de bin/onebrain-save, así que un golden crudo queda atado a
 # la máquina donde se generó (acá el checkout está en un lado, en la de Fran en otro). Se
 # reemplaza SOLO la raíz del repo por <REPO>, con un replace literal: el resto de la línea
-# —incluido el "/plugin/scripts/../bin/onebrain-save"— se compara tal cual, así que si el
+# —incluido el "/plugin/scripts/../comandos/onebrain-save"— se compara tal cual, así que si el
 # refactor mueve el binario o le cambia el nombre, el test sigue fallando como tiene que fallar.
 # Se aplica al generar Y al comparar, para que las dos puntas hablen el mismo idioma.
 #

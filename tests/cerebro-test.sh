@@ -119,16 +119,16 @@ printf '%s\n' '{"type":"user","timestamp":"2026-11-23T10:00:00.000Z","sessionId"
   '{"type":"assistant","timestamp":"2026-11-23T10:05:00.000Z","sessionId":"s1","cwd":"/tmp/x","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1,"output_tokens":1}}}' \
   > "$H/.claude/projects/-tmp-x/s1.jsonl"
 HOME="$H" ONE_BRAIN_URL="$URL" ONE_BRAIN_SEMANA_DIR="$TMP/semana-otro" ONE_BRAIN_TOKEN_FILE="$OTRO/token" \
-  sh "$ROOT/bin/onebrain-semana-push" --ahora >/dev/null 2>&1
+  sh "$ROOT/comandos/onebrain-semana-push" --ahora >/dev/null 2>&1
 assert_eq "Semana no sube desde otro cerebro (ONE_BRAIN_TOKEN_FILE)" "" "$(tokens_en /api/semana/bloques)"
 : > "$LOG"
 HOME="$H" ONE_BRAIN_URL="$URL" ONE_BRAIN_SEMANA_DIR="$TMP/semana-otro2" ONE_BRAIN_STATE_DIR="$OTRO" \
-  sh "$ROOT/bin/onebrain-semana-push" --ahora >/dev/null 2>&1
+  sh "$ROOT/comandos/onebrain-semana-push" --ahora >/dev/null 2>&1
 assert_eq "Semana no sube desde otro cerebro (ONE_BRAIN_STATE_DIR)" "" "$(tokens_en /api/semana/bloques)"
 : > "$LOG"
 # Control: desde el cerebro por defecto sí sube (si no, los dos de arriba pasarían de vacíos).
 HOME="$H" ONE_BRAIN_URL="$URL" ONE_BRAIN_SEMANA_DIR="$TMP/semana-def" \
-  sh "$ROOT/bin/onebrain-semana-push" --ahora >/dev/null 2>&1
+  sh "$ROOT/comandos/onebrain-semana-push" --ahora >/dev/null 2>&1
 assert_eq "Semana sube desde el cerebro por defecto" "ob_prophet_aaaa1111" "$(tokens_en /api/semana/bloques)"
 
 # ============ .onebrain: el repo dice a qué cerebro pertenece ===============================
@@ -214,13 +214,13 @@ mkdir -p "$H/.claude/projects/-repo-profeta"
 sed "s#/tmp/x#$REPO/sub#g; s/\"s1\"/\"s-profeta\"/g" "$H/.claude/projects/-tmp-x/s1.jsonl" > "$H/.claude/projects/-repo-profeta/s-profeta.jsonl"
 : > "$LOG"; : > "$LOG.cuerpos"
 HOME="$H" ONE_BRAIN_URL="$URL" ONE_BRAIN_SEMANA_DIR="$TMP/semana-13" \
-  sh "$ROOT/bin/onebrain-semana-push" --ahora >/dev/null 2>&1
+  sh "$ROOT/comandos/onebrain-semana-push" --ahora >/dev/null 2>&1
 CUERPOS=$(grep '^/api/semana/bloques' "$LOG.cuerpos")
 assert_eq "Semana por defecto: sube la sesión sin .onebrain" "1" "$(printf '%s' "$CUERPOS" | grep -c '"s1')"
 assert_eq "Semana por defecto: NO sube la sesión de elprofeta" "0" "$(printf '%s' "$CUERPOS" | grep -c 's-profeta')"
 : > "$LOG"; : > "$LOG.cuerpos"
 (cd "$REPO/sub" && HOME="$H" ONE_BRAIN_URL="$URL" ONE_BRAIN_SEMANA_DIR="$TMP/semana-13" \
-  sh "$ROOT/bin/onebrain-semana-push" --ahora >/dev/null 2>&1)
+  sh "$ROOT/comandos/onebrain-semana-push" --ahora >/dev/null 2>&1)
 CUERPOS=$(grep '^/api/semana/bloques' "$LOG.cuerpos")
 assert_eq "Semana de elprofeta: sube con su llave" "ob_elprofeta_bbbb2222" "$(tokens_en /api/semana/bloques)"
 assert_eq "Semana de elprofeta: sube su sesión" "1" "$(printf '%s' "$CUERPOS" | grep -c 's-profeta')"

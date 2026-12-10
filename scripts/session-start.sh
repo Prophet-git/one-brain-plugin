@@ -9,9 +9,10 @@
 #   - Token para las tools: no hace falta hacer nada. El server MCP lo resuelve solo en cada
 #     conexión con scripts/headers.sh (headersHelper), que Codex no tiene — por eso allá el
 #     arranque tiene que reconciliarlo a mano y acá no.
-#   - Canal de guardado que se le informa al modelo: el PUENTE de bin/, no el bin del core. Esa
-#     ruta ya circula en el contexto de sesiones abiertas y en las skills; moverla rompería a
-#     cualquiera que la tenga escrita.
+#   - Canal de guardado que se le informa al modelo: el PUENTE de comandos/, no el bin del core.
+#     Es la misma ruta que usan las skills ("${CLAUDE_PLUGIN_ROOT}/comandos/..."). Hasta el
+#     4-dic-2026 era bin/, que claude.ai y Cowork no instalan; una sesión abierta con la ruta
+#     vieja sigue andando mientras la caché de esa versión quede en disco.
 #   - Header x-client: claude.
 #   - Emisión: stdout en TEXTO PLANO. Para SessionStart, lo que el hook escribe en stdout se
 #     agrega al contexto tal cual. Sin escapado no hay nada que romper — y este script emitía
@@ -27,7 +28,7 @@ DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$DIR/../core/scripts/session-start-lib.sh"
 
 OB_PKG_ROOT="$DIR/.."
-OB_SAVE_BIN="$DIR/../bin/onebrain-save"
+OB_SAVE_BIN="$DIR/../comandos/onebrain-save"
 OB_CLIENT=claude
 
 # Deja el auto-update del marketplace prendido, una sola vez y en silencio. Es específico de
@@ -39,12 +40,26 @@ OB_CLIENT=claude
 # adentro, así que sin esto nadie puede escribir `onebrain-secret` sin ir a buscarla.
 [ -x "$DIR/link-bins.sh" ] && "$DIR/link-bins.sh" >/dev/null 2>&1
 
+# Los comandos en el PATH de los Bash de la sesión, como hacía bin/. Claude Code sumaba bin/ al PATH
+# solo, después del de la persona para no tapar nada; comandos/ no (bin/ se mudó el 4-dic-2026
+# porque claude.ai y Cowork no instalan un plugin con bin/). Se suma por CLAUDE_ENV_FILE, el mismo
+# canal que ya usa ob_fijar_cerebro_de_sesion, y al final del PATH, igual que bin/. Sin esto, un
+# `onebrain-secret` o un `onebrain-save` pelado que nombra el servidor dependía de ~/.local/bin.
+if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  OB_COMANDOS=$(CDPATH= cd -- "$DIR/../comandos" 2>/dev/null && pwd)
+  case "$OB_COMANDOS" in
+    ""|*\'*) ;;   # sin carpeta, o una comilla simple que rompería el export: no se toca
+    *) grep -qF "'$OB_COMANDOS'" "$CLAUDE_ENV_FILE" 2>/dev/null \
+         || printf "export PATH=\"\$PATH\":'%s'\n" "$OB_COMANDOS" >> "$CLAUDE_ENV_FILE" 2>/dev/null ;;
+  esac
+fi
+
 ob_session_start
 
 # Semana: UNA línea sólo si dejó de subir las sesiones o el server rechazó algo, con el comando que
 # lo arregla. Si está todo bien (o la Mac no tiene python3) no agrega nada.
 SEMANA_AVISO=""
-[ -x "$DIR/../bin/onebrain-semana-push" ] && SEMANA_AVISO=$("$DIR/../bin/onebrain-semana-push" --aviso 2>/dev/null)
+[ -x "$DIR/../comandos/onebrain-semana-push" ] && SEMANA_AVISO=$("$DIR/../comandos/onebrain-semana-push" --aviso 2>/dev/null)
 [ -n "$SEMANA_AVISO" ] && OB_STDOUT="${OB_STDOUT}
 ${SEMANA_AVISO}"
 

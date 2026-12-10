@@ -5,7 +5,7 @@ description: Usá One Brain (la memoria colectiva de la empresa) durante todo el
 
 # Usar One Brain
 
-One Brain es la memoria colectiva de la empresa, accesible por tools MCP. Las de todos los días: `brain_context`, `brain_search`, `brain_get`, `brain_save` y `brain_aviso`. Además: `brain_memoria`, `brain_entidad`, `brain_entidad_editar`, `brain_equipo`, `brain_tareas`, `brain_tarea`, `brain_semana`, `brain_ficha`, `brain_ficha_editar`, `brain_claves`, `brain_material`, `brain_reuniones`, `brain_verify`, `brain_cierre`, `brain_conflicts` y `brain_constitucion` (sólo admins). Los nombres viejos (`brain_mention`, `brain_entity`, `brain_entities`, `brain_entity_set_type`, `brain_timeline`, `brain_pulse`, `brain_semana_asignar`, `brain_project`, `brain_cerrar_handoffs`) siguen andando como alias durante una versión. Qué hace cada una para la persona está en la pestaña Claude del panel. Es la fuente de verdad compartida del equipo. Esta skill sirve para CUALQUIER empresa: el negocio concreto vive en los datos, no acá.
+One Brain es la memoria colectiva de la empresa, accesible por tools MCP. Las de todos los días: `brain_context`, `brain_search`, `brain_get`, `brain_save` y `brain_aviso`. Además: `brain_memoria`, `brain_entidad`, `brain_entidad_editar`, `brain_equipo`, `brain_tareas`, `brain_tarea`, `brain_semana`, `brain_ficha`, `brain_ficha_editar`, `brain_claves`, `brain_material`, `brain_reuniones`, `brain_verify`, `brain_cierre`, `brain_conflicts` y `brain_constitucion` (sólo admins). Qué hace cada una para la persona está en la pestaña Claude del panel. Es la fuente de verdad compartida del equipo. Esta skill sirve para CUALQUIER empresa: el negocio concreto vive en los datos, no acá.
 
 ## Cómo resolver cada tipo de pregunta (ruteo)
 

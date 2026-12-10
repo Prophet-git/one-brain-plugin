@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+// Hook UserPromptSubmit del despertador (tarea 28cbd851): donde la sesión no tiene socket de mensajes
+// (por ejemplo en Windows), el despertador deja los avisos en entrada/ y acá se suman al prompt que la
+// persona acaba de escribir. Sin red: lo leído pasa a leidos/ y el despertador lo acusa. Nunca frena el
+// prompt: ante cualquier error, sale 0 sin decir nada.
+import { readdirSync, readFileSync, renameSync } from "node:fs";
+import { join } from "node:path";
+import { ENTRADA, LEIDOS, carpetas, leerJson, sesionesVivas, tareaDeCarpeta } from "./despertador-comun.mjs";
+
+/** La carpeta de la sesión que escribe (viene en el JSON del hook). */
+function cwdDelHook() {
+  try { const h = JSON.parse(readFileSync(0, "utf8") || "{}"); return typeof h.cwd === "string" ? h.cwd : process.cwd(); } catch { return process.cwd(); }
+}
+
+try {
+  const cwd = cwdDelHook();
+  const mia = tareaDeCarpeta(cwd);
+  // Las tareas que trabaja alguna otra sesión abierta: su aviso es para ella, no para ésta.
+  let deOtras = null;
+  const deOtra = (tarea) => {
+    deOtras ??= new Set(sesionesVivas().filter((s) => s.cwd && s.cwd !== cwd).map((s) => tareaDeCarpeta(s.cwd)).filter(Boolean));
+    return deOtras.has(String(tarea).toLowerCase());
+  };
+  let nombres = [];
+  try { nombres = readdirSync(ENTRADA).filter((n) => n.endsWith(".json")).sort(); } catch {}
+  const textos = [];
+  if (nombres.length) carpetas();
+  for (const n of nombres) {
+    const a = leerJson(join(ENTRADA, n));
+    // Un aviso de una tarea va a la sesión que la trabaja. Una sesión atada a OTRA tarea (un trabajador
+    // con su encargo) no toma avisos ajenos; los demás van a la próxima sesión libre que escriba.
+    const suya = a?.tarea_id && String(a.tarea_id).toLowerCase() === mia;
+    if (!suya && (mia || (a?.tarea_id && deOtra(a.tarea_id)))) continue;
+    // Primero se mueve y después se cuenta: si otra sesión lo tomó en el medio, no sale dos veces.
+    try { renameSync(join(ENTRADA, n), join(LEIDOS, n)); } catch { continue; }
+    if (a?.texto) textos.push(a.texto);
+  }
+  if (textos.length) {
+    process.stdout.write(JSON.stringify({
+      hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `Llegó mientras no mirabas (One Brain):\n\n${textos.join("\n\n---\n\n")}` },
+    }));
+  }
+} catch {}
+process.exit(0);

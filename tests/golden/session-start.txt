@@ -4,7 +4,7 @@ One Brain: el día 2026-07-30 quedó sin sintetizar. Si el usuario quiere que la
 
 Puede que tengas reuniones nuevas de Granola sin sincronizar al cerebro. Si querés, activá la skill reuniones: trae las nuevas, las guarda y te ofrece destilar decisiones/avances.
 
-Para guardar en One Brain usá el comando: <REPO>/plugin/scripts/../bin/onebrain-save (canal Bash, no depende de la tool MCP).
+Para guardar en One Brain usá el comando: <REPO>/plugin/scripts/../comandos/onebrain-save (canal Bash, no depende de la tool MCP).
 
 📋 Tareas esperándote en One Brain (1):
 - «Arreglar el login» (Lempriere): Fran te la asignó. tarea t1 · avisos a1

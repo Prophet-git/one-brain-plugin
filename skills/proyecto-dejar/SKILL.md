@@ -12,7 +12,7 @@ El usuario está por soltar un proyecto y quiere que otra persona pueda seguirlo
 
 ## Qué hacés
 
-1. **El comando es** `onebrain-project-push "<nombre del proyecto>"`, desde la carpeta del proyecto o con `--dir <ruta>`.
+1. **El comando es** `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-project-push" "<nombre del proyecto>"`, desde la carpeta del proyecto o con `--dir <ruta>`.
 
    Él solo detecta el repo, la rama, cómo se levanta, cómo se deploya, qué archivos de entorno hay, y propone una descripción sacada del README. Muestra los NOMBRES de las variables y le pide a la persona que confirme con una tecla.
 

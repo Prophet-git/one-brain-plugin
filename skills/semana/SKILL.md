@@ -46,9 +46,9 @@ Mirá `estado` (una entrada por persona):
 
 Si es **tu** Mac (o la persona te lo pide), corré en Bash:
 
-    onebrain-semana-push --ahora
+    "${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-semana-push" --ahora
 
-Saltea el tope de 10 minutos y dice en una línea qué subió. Después volvé a llamar `brain_semana` y confirmá que `estado` quedó bien. Si dice que falta `python3` o el token, decí exactamente eso y el arreglo que trae la línea. Para el diagnóstico completo: `onebrain-semana-push --estado` (o la skill doctor). Si es la Mac de otra persona, decile en una línea que corra ese mismo comando.
+Saltea el tope de 10 minutos y dice en una línea qué subió. Después volvé a llamar `brain_semana` y confirmá que `estado` quedó bien. Si dice que falta `python3` o el token, decí exactamente eso y el arreglo que trae la línea. Para el diagnóstico completo: `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-semana-push" --estado` (o la skill doctor). Si es la Mac de otra persona, decile en una línea que corra ese mismo comando.
 
 ## 4. El reporte semanal
 

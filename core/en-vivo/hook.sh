@@ -12,7 +12,9 @@
 # Variables:
 #   ONEBRAIN_URL            la base de One Brain (sin default a propósito: nada va a producción
 #                           sin decirlo). Ej: http://localhost:3123
-#   ONEBRAIN_AGENTE_TOKEN   la llave del agente (ob_ag_…).
+#   ONEBRAIN_AGENTE_TOKEN   la llave del agente (ob_ag_…), o la de la persona (ob_…): ahí el servidor
+#                           cuenta el evento como su presencia en la tarea.
+#   ONEBRAIN_CLIENTE        opcional: el programa (claude-code, codex, cursor, gemini), como el MCP.
 #   ONEBRAIN_TAREA          el id de la tarea activa. Si falta, se lee de
 #                           $CLAUDE_PROJECT_DIR/.onebrain-tarea (el id; una segunda línea opcional
 #                           con el slug del team, si ONEBRAIN_TEAM no vino).
@@ -74,8 +76,13 @@ url="$ONEBRAIN_URL/api/agente/eventos"
 [ -n "${ONEBRAIN_TEAM:-}" ] && url="$url?team=$ONEBRAIN_TEAM"
 # La llave va por un descriptor y no en los argumentos de curl: en Linux /proc/<pid>/cmdline lo lee
 # cualquier usuario (revisión del #160, 3-dic-2026).
+# ONEBRAIN_CLIENTE (opcional): el programa, como el header del MCP (x-onebrain-client). Con la llave de
+# una persona el servidor arma su presencia con ese programa ("Bauti con Claude").
+cliente=
+case "${ONEBRAIN_CLIENTE:-}" in ''|*[!a-z0-9-]*) ;; *) cliente="x-onebrain-client: $ONEBRAIN_CLIENTE" ;; esac
 printf '%s' "$cuerpo" | curl -s -o /dev/null --max-time 3 -X POST "$url" \
   -H @/dev/fd/3 -H "Content-Type: application/json" --data-binary @- 3<<EOF || true
 Authorization: Bearer $ONEBRAIN_AGENTE_TOKEN
+$cliente
 EOF
 exit 0

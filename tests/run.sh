@@ -41,6 +41,10 @@ assert_eq "mención de /api/entry sin guardado real => 1" 1 "$(ob_has_unsaved_wo
 # ej. `onebrain-save --type ...`). Se ancla a "onebrain-save --" (requiere un flag).
 assert_eq "Bash 'cat .../onebrain-save' (sin flags) NO resetea => 1" 1 "$(ob_has_unsaved_work "$FIX/mention-onebrain-save-no-flags.jsonl")"
 assert_eq "Bash 'onebrain-save --type ...' (uso real) SÍ resetea => 0" 0 "$(ob_has_unsaved_work "$FIX/saved-via-bin.jsonl")"
+# Las skills lo corren por ruta y entre comillas ("${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-save" --type):
+# en el transcript la comilla llega escapada antes del espacio. Leer el archivo citado sigue sin contar.
+assert_eq "Bash \"…/comandos/onebrain-save\" --type (ruta citada) SÍ resetea => 0" 0 "$(ob_has_unsaved_work "$FIX/saved-via-ruta-citada.jsonl")"
+assert_eq "Bash cat \"…/onebrain-save\" (citado, sin flags) NO resetea => 1" 1 "$(ob_has_unsaved_work "$FIX/mention-onebrain-save-citado-sin-flags.jsonl")"
 # El CLI ob (fase 1, 27-nov-2026): `ob guardar -t …` guarda; mirar el archivo de ob no.
 assert_eq "Bash 'ob guardar -t ...' SÍ resetea => 0" 0 "$(ob_has_unsaved_work "$FIX/saved-via-ob.jsonl")"
 assert_eq "Bash 'cat .../bin/ob' NO resetea => 1" 1 "$(ob_has_unsaved_work "$FIX/mention-ob-sin-guardar.jsonl")"
@@ -192,7 +196,7 @@ env HOME="$HOME" "$RESB" SESSXYZ
 assert_eq "onebrain-resolve-pending borra la marca" 0 "$([ -e "$PD2/pending-SESSXYZ" ] && echo 1 || echo 0)"
 
 # --- link-bins.sh: ob va al PATH con los onebrain-* (fase 1 del CLI, 27-nov-2026) -----------
-# El link apunta al puente de bin/, que resuelve el symlink antes de buscar el core: correrlo desde
+# El link apunta al puente de comandos/, que resuelve el symlink antes de buscar el core: correrlo desde
 # ~/.local/bin tiene que andar. Un `ob` que ya dejó la línea de alta (un archivo, no un link) gana.
 H_LB=$(mktemp -d)
 env HOME="$H_LB" sh "$ROOT/scripts/link-bins.sh"
@@ -205,6 +209,27 @@ fi
 H_LB2=$(mktemp -d); mkdir -p "$H_LB2/.local/bin"; printf '#!/bin/sh\necho propio\n' > "$H_LB2/.local/bin/ob"
 env HOME="$H_LB2" sh "$ROOT/scripts/link-bins.sh"
 assert_eq "link-bins: un ob propio (archivo) no se pisa" "propio" "$(sh "$H_LB2/.local/bin/ob")"
+
+# --- comandos/ en el PATH de la sesión por CLAUDE_ENV_FILE (lo que antes daba bin/) ------------
+# Claude Code carga ese archivo antes de cada Bash: un comando pelado (onebrain-feature) tiene que
+# resolver a comandos/ sin ~/.local/bin, una sola línea aunque el arranque corra dos veces
+# (startup y después clear), y al final del PATH para no tapar un comando de la persona.
+H_EF=$(mktemp -d); EF="$H_EF/env"; : > "$EF"
+for _vez in 1 2; do
+  printf '{"session_id":"envfile","source":"startup"}' \
+    | HOME="$H_EF" CLAUDE_ENV_FILE="$EF" ONE_BRAIN_URL="http://127.0.0.1:9" sh "$ROOT/scripts/session-start.sh" >/dev/null 2>&1
+done
+EF_DIR=$(CDPATH= cd -- "$ROOT/comandos" && pwd)
+assert_eq "env file: una sola línea de PATH aunque el arranque corra dos veces" 1 "$(grep -c "comandos" "$EF")"
+EF_RES=$(env -i HOME="$H_EF" PATH="/usr/bin:/bin" sh -c ". '$EF'; command -v onebrain-feature")
+assert_eq "env file: onebrain-feature pelado resuelve a comandos/" "$EF_DIR/onebrain-feature" "$EF_RES"
+EF_PROPIO=$(mktemp -d); printf '#!/bin/sh\necho propio\n' > "$EF_PROPIO/onebrain-feature"; chmod +x "$EF_PROPIO/onebrain-feature"
+EF_RES2=$(env -i HOME="$H_EF" PATH="$EF_PROPIO:/usr/bin:/bin" sh -c ". '$EF'; onebrain-feature")
+assert_eq "env file: comandos/ va al final, no tapa un comando de la persona" "propio" "$EF_RES2"
+H_EF2=$(mktemp -d)
+printf '{"session_id":"sinenv","source":"startup"}' \
+  | env -u CLAUDE_ENV_FILE HOME="$H_EF2" ONE_BRAIN_URL="http://127.0.0.1:9" sh "$ROOT/scripts/session-start.sh" >/dev/null 2>&1
+assert_eq "sin CLAUDE_ENV_FILE (Codex, viejo) el arranque no falla" 0 "$?"
 
 # --- ob_unsaved_kind: QUÉ quedó sin guardar, no sólo si quedó algo -------------------------
 # El aviso imperativo de arranque ("antes de seguir con lo que te pida el usuario") sólo se
@@ -828,9 +853,12 @@ grep -q '403' "$OBK" 2>/dev/null; assert_eq "onboard contempla el 403 de constit
 # Un flag mal escrito en la doc = exit 2 y la siembra entera cae sin que nadie lo note hasta que
 # un cliente hace el onboarding. Sin token => el payload termina en la cola, no toca ningún
 # cerebro real, y así se puede inspeccionar lo que se habría mandado.
-CMD_SIEMBRA=$(sed -n '/onebrain-save --type/,/--entities/p' "$OBK")
+CMD_SIEMBRA=$(sed -n '/onebrain-save" --type/,/--entities/p' "$OBK")
 export HOME="$(mktemp -d)"
-( export PATH="$ROOT/bin:$PATH"; eval "$CMD_SIEMBRA" ) >/dev/null 2>&1
+# La skill lo escribe con "${CLAUDE_PLUGIN_ROOT}/comandos/…": Claude Code sustituye el placeholder
+# en el texto de la skill; acá lo hace el shell con la variable.
+[ -n "$CMD_SIEMBRA" ]; assert_eq "la skill onboard documenta el comando de siembra" 0 "$?"
+( export CLAUDE_PLUGIN_ROOT="$ROOT"; eval "$CMD_SIEMBRA" ) >/dev/null 2>&1
 assert_eq "el comando de siembra que documenta la skill corre (exit 0)" 0 "$?"
 QFILE_SIEMBRA=$(ls "$(ob_queue_dir)"/queued-* 2>/dev/null | head -n1)
 grep -q '"type":"conocimiento"' "$QFILE_SIEMBRA" 2>/dev/null
@@ -1441,8 +1469,13 @@ HBB=$(mktemp -d); mkdir -p "$HBB/.config/one-brain/pending"
 printf 'ob_token_fake_de_test' > "$HBB/.config/one-brain/token"
 TRVIEJA="$HBB/vieja.jsonl"; : > "$TRVIEJA"; touch -t 202001010000 "$TRVIEJA"
 printf 'transcript=%s\ncwd=/proj\nreason=edits\n' "$TRVIEJA" > "$HBB/.config/one-brain/pending/pending-anterior"
+# El aviso de arranque lleva la ruta ABSOLUTA del canal de guardado, así que el lugar que le queda
+# al brief dependía de dónde estaba clonado el repo: con una copia de Orca (ruta larga) "Decisión 0"
+# no entraba y en otra máquina sí. Se corre desde un link corto y fijo para que el caso mida el
+# presupuesto y no la carpeta (4-dic-2026, al mudar bin/ a comandos/).
+RAIZ_CORTA="$(mktemp -d /tmp/obr.XXXXXX)/p"; ln -s "$ROOT" "$RAIZ_CORTA"
 OUT_FULL=$(printf '{"session_id":"presu","source":"startup"}' \
-  | HOME="$HBB" PATH="$FBB:$PATH" ONE_BRAIN_URL="http://127.0.0.1:9" sh "$ROOT/scripts/session-start.sh" 2>/dev/null)
+  | HOME="$HBB" PATH="$FBB:$PATH" ONE_BRAIN_URL="http://127.0.0.1:9" sh "$RAIZ_CORTA/scripts/session-start.sh" 2>/dev/null)
 CHARS_FULL=$(printf '%s' "$OUT_FULL" | ob_chars)
 [ "$CHARS_FULL" -le 8100 ]
 assert_eq "presupuesto: el peor caso sigue acotado (techo 8000 + marca de recorte)" 0 "$?"
@@ -1748,8 +1781,9 @@ assert_eq "challenge: NO dice que el token esté mal" 1 "$?"
 printf '%s' "$SAL_CH" | grep -qi 'bloque\|challenge\|defensa\|protec'
 assert_eq "challenge: explica que el dominio está bloqueado" 0 "$?"
 
-# --- puentes de bin/: las rutas viejas siguen llegando al bin real del core ------------------
+# --- puentes de comandos/: llegan al bin real del core ---------------------------------------
 # Al extraer el core, plugin/bin/* dejó de tener la implementación y pasó a ser un puente que
+# (desde el 4-dic-2026 los puentes viven en plugin/comandos/: claude.ai y Cowork no instalan bin/)
 # hace exec al bin de core/bin/. Esas rutas viejas siguen circulando: session-start.sh imprime
 # "$DIR/../bin/onebrain-save" en el aviso de arranque y las sesiones YA ABIERTAS lo tienen en su
 # contexto, así que un puente roto = un cliente que no puede guardar. El resto de la batería
@@ -1757,7 +1791,7 @@ assert_eq "challenge: explica que el dominio está bloqueado" 0 "$?"
 # Los bins con efecto NO se ejecutan (onebrain-save escribiría en el cerebro de producción): para
 # los ocho se verifica el MECANISMO de resolución leyendo el destino del propio exec; los dos
 # inocuos además se corren de verdad, con HOME aislado y sin red.
-PB_BINDIR=$(CDPATH= cd -- "$ROOT/bin" && pwd)
+PB_BINDIR=$(CDPATH= cd -- "$ROOT/comandos" && pwd)
 PB_COREDIR=$(CDPATH= cd -- "$ROOT/core/bin" && pwd)
 for PB_B in onebrain-save onebrain-doctor onebrain-feature onebrain-token onebrain-constitution onebrain-resolve-pending onebrain-project-pull onebrain-project-push; do
   PB_PUENTE="$PB_BINDIR/$PB_B"
