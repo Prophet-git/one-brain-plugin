@@ -20,6 +20,12 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "Bash|PowerShell|mcp__.*",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-guardia.mjs\"", "timeout": 5 }
+        ]
+      },
+      {
         "matcher": "*",
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/en-vivo.sh", "timeout": 5, "async": true }
@@ -47,7 +53,8 @@
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/stop-guard.sh" },
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/semana-stop.sh" },
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/en-vivo.sh", "timeout": 5 },
-          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/tarea-stop.sh", "timeout": 15 }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/tarea-stop.sh", "timeout": 15 },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-fin.mjs\"", "timeout": 5 }
         ]
       }
     ],

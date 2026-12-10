@@ -2,7 +2,7 @@
 // En node y no en sh: anda igual en macOS, Linux y Windows (sin Git Bash, Claude Code corre los hooks
 // en PowerShell, y `node "<ruta>"` anda ahí y en cmd).
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -13,6 +13,8 @@ export const SESIONES_DIR = join(DIR, "sesiones");
 export const ENTRADA = join(DIR, "entrada");
 export const LEIDOS = join(DIR, "leidos");
 export const CANDADO = join(DIR, "despertador.json");
+/** Las sesiones con un aviso de One Brain abierto (la guardia pide OK para lo riesgoso mientras tanto). */
+export const ABIERTOS = join(DIR, "abiertos");
 /** Donde Claude Code anota cada sesión abierta (<pid>.json, con su socket de mensajes). */
 export const CLAUDE_SESIONES = process.env.CLAUDE_SESIONES_DIR || join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "sessions");
 export const CADA_MS = 15_000;
@@ -29,7 +31,7 @@ export function leerJson(ruta, porDefecto = null) {
   try { return JSON.parse(t.replace(/^﻿/, "")); } catch { return porDefecto; }
 }
 export function carpetas() {
-  for (const d of [DIR, SESIONES_DIR, ENTRADA, LEIDOS]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  for (const d of [DIR, SESIONES_DIR, ENTRADA, LEIDOS, ABIERTOS]) mkdirSync(d, { recursive: true, mode: 0o700 });
 }
 
 /** El servidor y la llave de esta compu, como los deja el instalador y /one-brain:connect. */
@@ -66,6 +68,7 @@ export function sesionesVivas() {
     out.push({
       pid: Number(s.pid), cwd: typeof s.cwd === "string" ? s.cwd : null, nombre: typeof s.name === "string" ? s.name : null,
       socket: typeof s.messagingSocketPath === "string" ? s.messagingSocketPath : null, desde: Number(s.startedAt) || 0,
+      sesion: typeof s.sessionId === "string" ? s.sessionId : null,
     });
   }
   return out.sort((a, b) => b.desde - a.desde);
@@ -107,4 +110,40 @@ export function escribirEnSocket(socket, token, texto) {
     c.setTimeout(10_000, () => { c.destroy(); mal(new Error("el socket no contestó")); });
     c.on("error", mal);
   });
+}
+
+const archivoAbierto = (sesion) => join(ABIERTOS, `${createHash("sha256").update(String(sesion)).digest("hex").slice(0, 32)}.json`);
+/** Un aviso abierto que nadie cerró deja de pedir OK a los 30 min (la sesión murió sin hook Stop). */
+const ABIERTO_VENCE_MS = 30 * 60_000;
+
+function abiertos(sesion) {
+  const e = leerJson(archivoAbierto(sesion), {})?.avisos;
+  return Array.isArray(e) ? e.filter((a) => a && Date.now() - Number(a.at) < ABIERTO_VENCE_MS) : [];
+}
+function guardarAbiertos(sesion, avisos) {
+  if (!avisos.length) return rmSync(archivoAbierto(sesion), { force: true });
+  mkdirSync(ABIERTOS, { recursive: true, mode: 0o700 });
+  writeFileSync(archivoAbierto(sesion), JSON.stringify({ avisos }), { mode: 0o600 });
+}
+
+/** Anota que esta sesión recibió un aviso: la guardia frena lo riesgoso hasta que termine el turno de
+ *  ESE aviso. via "prompt": entró en el turno que empieza ahora. via "socket": entra como un turno
+ *  propio, que puede empezar después de que termine el turno en curso. */
+export function abrirAviso(sesion, id, via) {
+  if (!sesion) return;
+  guardarAbiertos(sesion, [...abiertos(sesion).filter((a) => a.id !== id), { id, via, at: Date.now() }]);
+}
+export const avisoAbierto = (sesion) => (sesion ? abiertos(sesion).length > 0 : false);
+/** El socket no aceptó el aviso: no hubo turno, no queda abierto. */
+export function cerrarAviso(sesion, id) {
+  if (sesion) guardarAbiertos(sesion, abiertos(sesion).filter((a) => a.id !== id));
+}
+/** Terminó un turno (hook Stop). Se cierra lo que entró por el prompt (era este turno) y lo del socket
+ *  cuyo id ya está en la conversación (su turno ya pasó). Un aviso del socket que llegó en medio de
+ *  otro turno sigue abierto: su turno es el próximo. */
+export function cerrarTurno(sesion, transcript) {
+  if (!sesion) return;
+  let texto = "";
+  try { texto = transcript ? readFileSync(transcript, "utf8") : ""; } catch {}
+  guardarAbiertos(sesion, abiertos(sesion).filter((a) => a.via === "socket" && !texto.includes(a.id)));
 }

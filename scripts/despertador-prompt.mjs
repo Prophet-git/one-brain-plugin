@@ -5,15 +5,16 @@
 // prompt: ante cualquier error, sale 0 sin decir nada.
 import { readdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { ENTRADA, LEIDOS, carpetas, leerJson, sesionesVivas, tareaDeCarpeta } from "./despertador-comun.mjs";
+import { ENTRADA, LEIDOS, abrirAviso, carpetas, leerJson, sesionesVivas, tareaDeCarpeta } from "./despertador-comun.mjs";
 
 /** La carpeta de la sesión que escribe (viene en el JSON del hook). */
-function cwdDelHook() {
-  try { const h = JSON.parse(readFileSync(0, "utf8") || "{}"); return typeof h.cwd === "string" ? h.cwd : process.cwd(); } catch { return process.cwd(); }
+function delHook() {
+  try { return JSON.parse(readFileSync(0, "utf8") || "{}"); } catch { return {}; }
 }
 
 try {
-  const cwd = cwdDelHook();
+  const hook = delHook();
+  const cwd = typeof hook.cwd === "string" ? hook.cwd : process.cwd();
   const mia = tareaDeCarpeta(cwd);
   // Las tareas que trabaja alguna otra sesión abierta: su aviso es para ella, no para ésta.
   let deOtras = null;
@@ -33,7 +34,11 @@ try {
     if (!suya && (mia || (a?.tarea_id && deOtra(a.tarea_id)))) continue;
     // Primero se mueve y después se cuenta: si otra sesión lo tomó en el medio, no sale dos veces.
     try { renameSync(join(ENTRADA, n), join(LEIDOS, n)); } catch { continue; }
-    if (a?.texto) textos.push(a.texto);
+    if (a?.texto) {
+      textos.push(a.texto);
+      // La guardia nunca le cuesta la entrega a un aviso.
+      try { abrirAviso(hook.session_id, a.id, "prompt"); } catch {}
+    }
   }
   if (textos.length) {
     process.stdout.write(JSON.stringify({

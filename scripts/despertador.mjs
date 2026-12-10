@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CADA_MS, CANDADO, CANDADO_VENCE_MS, ENTRADA, LEIDOS, SESIONES_DIR, SIN_SESIONES_MS, archivoSesion, carpetas, elegirSesion, escribirEnSocket,
-  esId, leerJson, llave, servidor, sesionesVivas,
+  abrirAviso, cerrarAviso, esId, leerJson, llave, servidor, sesionesVivas,
 } from "./despertador-comun.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -53,8 +53,8 @@ async function pedir(ruta, init = {}) {
 
 /** true si ya no hay que reintentarlo: One Brain lo anotó, o contestó que esa entrega ya no es de la
  *  compu (404: cambiaron el despertador). Un acuse que no llegó se reintenta en la próxima vuelta. */
-const acusar = (id, estado) =>
-  pedir("/api/agente/buzon/acuse", { method: "POST", body: JSON.stringify({ id, estado }) }).then(() => true, (e) => e instanceof Definitivo);
+const acusar = (id, estado, detalle) =>
+  pedir("/api/agente/buzon/acuse", { method: "POST", body: JSON.stringify({ id, estado, ...(detalle ? { detalle } : {}) }) }).then(() => true, (e) => e instanceof Definitivo);
 
 /** Lo que el hook ya sumó a un prompt: llegó. Se acusa y se borra. */
 async function acusarLeidos() {
@@ -64,7 +64,8 @@ async function acusarLeidos() {
     const a = leerJson(join(LEIDOS, n));
     // Sólo se borra lo acusado: si se borrara igual, el buzón lo daría de nuevo a los 2 min y volvería
     // a entrar en un prompt.
-    if (!a?.id || (await acusar(a.id, "entregado"))) rmSync(join(LEIDOS, n), { force: true });
+    // "por prompt": el panel dice que a esta compu le llega cuando la persona escribe (ACUSE_POR_PROMPT).
+    if (!a?.id || (await acusar(a.id, "entregado", "por prompt"))) rmSync(join(LEIDOS, n), { force: true });
   }
 }
 
@@ -76,15 +77,19 @@ async function entregar(aviso, sesiones) {
   if (!esId(aviso.id)) return;
   if (entregados.has(aviso.id)) { await acusar(aviso.id, "entregado"); return; }
   const s = elegirSesion(sesiones, aviso.tarea_id ?? null);
-  if (s?.socket) {
+  // Sin el id de la sesión, la guardia no podría saber qué sesión cuidar: va por el prompt.
+  if (s?.socket && s.sesion) {
     const token = leerJson(archivoSesion(s.socket))?.token;
     try {
+      // Antes de escribir: si la sesión arranca el turno enseguida, la guardia ya lo encuentra abierto.
+      abrirAviso(s.sesion, aviso.id, "socket");
       await escribirEnSocket(s.socket, token, aviso.texto);
       entregados.add(aviso.id);
-      await acusar(aviso.id, "entregado");
+      await acusar(aviso.id, "entregado", "por socket");
       return;
     } catch {
       // El socket no contestó: va por el próximo prompt, que es lo que queda.
+      cerrarAviso(s.sesion, aviso.id);
     }
   }
   const destino = join(ENTRADA, `${aviso.id}.json`);
