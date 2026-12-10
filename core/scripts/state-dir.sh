@@ -41,6 +41,17 @@ ob_home() {
   ob_norm_path "${HOME:-$USERPROFILE}"
 }
 
+# Una ruta en la forma en que se compara con otra. En Git Bash de Windows la misma carpeta llega
+# como /c/Users/ana (HOME) o como C:/Users/ana (la carpeta de la sesión, que manda Claude Code):
+# las dos pasan a c:/users/ana. Las rutas que no son de una unidad quedan como están.
+ob_ruta_clave() {
+  _obrc=$(printf '%s' "$1" | sed -E 's#^/([A-Za-z])(/|$)#\1:/#')
+  case "$_obrc" in
+    [A-Za-z]:*) printf '%s' "$_obrc" | tr '[:upper:]' '[:lower:]' ;;
+    *) printf '%s' "$_obrc" ;;
+  esac
+}
+
 # La carpeta de configuración del programa host, por orden de confianza.
 ob_host_config_dir() {
   # 1. El adaptador de cada paquete puede decirlo explícitamente (igual que OB_CLIENT).
@@ -86,11 +97,16 @@ ob_state_dir_perfil() {
 # la carpeta del usuario ni más arriba: un .onebrain ahí haría que TODO fuera de ese cerebro.
 ob_onebrain_archivo() {
   _obd=$(ob_norm_path "${OB_CWD:-${PWD:-}}")
-  _obh=$(ob_home)
-  while [ -n "$_obd" ] && [ "$_obd" != "$_obh" ]; do
+  _obh=$(ob_ruta_clave "$(ob_home)")
+  while [ -n "$_obd" ] && [ "$(ob_ruta_clave "$_obd")" != "$_obh" ]; do
     [ -f "$_obd/.onebrain" ] && { printf '%s/.onebrain' "$_obd"; return 0; }
     case "$_obd" in /|*:/|.) return 0 ;; esac
-    _obd=$(dirname -- "$_obd")
+    # Corta también si dirname ya no sube. En Git Bash de Windows la carpeta llega como C:/…, y
+    # `dirname C:` devuelve C: para siempre: el arranque quedaba dando vueltas, nunca terminaba y
+    # dejaba bash.exe vivos que trababan la actualización de Git (tarea 862d9593, 10-dic-2026).
+    _obup=$(dirname -- "$_obd")
+    [ "$_obup" = "$_obd" ] && return 0
+    _obd=$_obup
   done
 }
 

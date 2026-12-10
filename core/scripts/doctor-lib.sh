@@ -184,7 +184,10 @@ ob_doc_claudemd_cerca() { # [directorio inicial; default el actual]
   while :; do
     if ob_doc_reglas_en "$ob_d/$ob_arch"; then printf '%s/%s' "$ob_d" "$ob_arch"; return 0; fi
     [ "$ob_d" = "/" ] && break
-    ob_d=$(dirname "$ob_d")
+    # Corta también si dirname ya no sube (en Windows, `dirname C:` devuelve C:; tarea 862d9593).
+    ob_dup=$(dirname "$ob_d")
+    [ "$ob_dup" = "$ob_d" ] && break
+    ob_d=$ob_dup
   done
   ob_doc_reglas_global && return 0
   return 1
