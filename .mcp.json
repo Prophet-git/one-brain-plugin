@@ -3,7 +3,7 @@
     "one-brain": {
       "type": "http",
       "url": "${ONE_BRAIN_URL:-https://onebrain.prophet.lat}/api/mcp",
-      "headersHelper": "${CLAUDE_PLUGIN_ROOT}/scripts/headers.sh"
+      "headersHelper": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/headers.mjs\" || sh \"${CLAUDE_PLUGIN_ROOT}/scripts/headers.sh\""
     }
   }
 }
