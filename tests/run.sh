@@ -1052,13 +1052,28 @@ assert_eq "ob_try_save usa --max-time 8 (no 15)" 0 "$?"
 grep -qE '^[[:space:]]*\( *ob_flush_queue\b.*& *\)' "$ROOT/core/scripts/session-start-lib.sh"
 assert_eq "el arranque backgroundea ob_flush_queue" 0 "$?"
 
-# Medición end-to-end: con un curl FAKE que tarda 3s, el arranque no debe sumar ese tiempo
-# por el flush (el propio bloque principal de session-start ya está acotado a ~3s en paralelo;
-# si el flush bloqueara ANTES de ese bloque, sumaría otros ~3s => total ~6s).
+# El arranque no espera al flush: se prueba por ORDEN, no por segundos. El curl falso deja
+# colgado el guardado de la cola (POST a /api/entry) hasta que el test lo suelta, y el test lo
+# suelta recién cuando session-start ya volvió. Con el flush en segundo plano, el arranque
+# vuelve con el guardado todavía en vuelo; si alguien le saca el "( ... & )", el arranque se
+# queda esperando a ese curl, que sólo sale por su tope y lo anota. Antes se comparaban dos
+# arranques con `date +%s` (segundos enteros, curl de 3 s): con la CI cargada la resta llegó a 2
+# sin tocar el plugin (15-dic-2026). El tope de abajo sólo corre cuando el test ya falló.
 FAKEBIN=$(mktemp -d)
-cat > "$FAKEBIN/curl" <<'FAKECURL'
+MARCAS=$(mktemp -d)
+cat > "$FAKEBIN/curl" <<FAKECURL
 #!/bin/sh
-sleep 3
+case "\$*" in
+  */api/entry*)
+    : > "$MARCAS/entry-llamado"
+    i=0
+    while [ ! -e "$MARCAS/arranque-volvio" ]; do
+      i=\$((i + 1))
+      if [ "\$i" -gt 600 ]; then : > "$MARCAS/entry-vencio"; printf '000'; exit 0; fi
+      sleep 0.05
+    done
+    : > "$MARCAS/entry-vio-volver" ;;
+esac
 printf '000'
 FAKECURL
 chmod +x "$FAKEBIN/curl"
@@ -1066,21 +1081,17 @@ TMPQ=$(mktemp -d)
 mkdir -p "$TMPQ/.config/one-brain/queue"
 printf '{"type":"avance","title":"T","content_md":"C"}' > "$TMPQ/.config/one-brain/queue/queued-block"
 printf 'ob_token_fake_de_test' > "$TMPQ/.config/one-brain/token"
-# Se compara contra una corrida igual SIN cola, no contra un tope fijo: la CI corre todo a la vez y
-# con carga un arranque de ~3s pasaba de 5 (falló así en el PR #92, sin tocar el plugin). La carga
-# afecta a las dos corridas por igual; un flush que bloquea suma otros ~3s y sólo aparece en la segunda.
-TMPB=$(mktemp -d)
-mkdir -p "$TMPB/.config/one-brain"
-printf 'ob_token_fake_de_test' > "$TMPB/.config/one-brain/token"
-T0=$(date +%s)
-printf '{"session_id":"blk0","source":"startup"}' \
-  | HOME="$TMPB" PATH="$FAKEBIN:$PATH" ONE_BRAIN_URL="http://127.0.0.1:9" sh "$ROOT/scripts/session-start.sh" >/dev/null 2>&1
-T1=$(date +%s)
 printf '{"session_id":"blk1","source":"startup"}' \
   | HOME="$TMPQ" PATH="$FAKEBIN:$PATH" ONE_BRAIN_URL="http://127.0.0.1:9" sh "$ROOT/scripts/session-start.sh" >/dev/null 2>&1
-T2=$(date +%s)
-EXTRA=$(( (T2 - T1) - (T1 - T0) ))
-[ "$EXTRA" -lt 2 ]; assert_eq "session-start no bloquea por el flush (curl fake 3s, la cola suma < 2s)" 0 "$?"
+: > "$MARCAS/arranque-volvio"
+# El flush corre de verdad (si no, el test pasaría sin mirar nada): se espera su marca, con tope.
+ESPERA=0
+while [ "$ESPERA" -lt 600 ] && [ ! -e "$MARCAS/entry-vio-volver" ] && [ ! -e "$MARCAS/entry-vencio" ]; do
+  sleep 0.05
+  ESPERA=$((ESPERA + 1))
+done
+[ -e "$MARCAS/entry-vio-volver" ]; assert_eq "session-start vuelve con el guardado de la cola todavía en vuelo (el flush no lo bloquea)" 0 "$?"
+rm -rf "$FAKEBIN" "$MARCAS" "$TMPQ"
 
 # onebrain-save es `ob guardar` desde la fase 1 del CLI (27-nov-2026): valida el título (3 letras o
 # más, el mismo mínimo del servidor) antes de encolar. Por eso los títulos de acá son "Tit" y no "T":

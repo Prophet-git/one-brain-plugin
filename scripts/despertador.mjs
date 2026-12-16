@@ -3,28 +3,24 @@
 // persona mientras tenga una sesión de Claude Code abierta. Cada 15 s le pide a One Brain lo que hay
 // para su Claude (GET /api/agente/buzon, con la llave de la compu; ese pedido también cuenta como su
 // latido) y lo entrega:
-//   - por el socket de mensajes de la sesión, al instante (como grok-puente), y acusa "entregado";
-//   - si la sesión no tiene socket, lo deja en entrada/ para el hook UserPromptSubmit, que lo suma al
+//   - por el socket de mensajes de la sesión que le toca (elegirSesion), al instante, y acusa
+//     "entregado"; si esa sesión está en un turno, espera a que termine (no se le mete encima);
+//   - si no hay sesión que le toque, lo deja en entrada/ para el hook UserPromptSubmit, que lo suma al
 //     próximo prompt; cuando el hook lo pasa a leidos/, acusa "entregado".
+// Las sesiones salen del registro propio que escriben los hooks del plugin (registrarSesion), no del
+// formato interno de Claude Code.
 // Sale solo cuando no queda ninguna sesión abierta por 2 min, o cuando otro despertador toma el candado.
 // Nada sale a la red salvo One Brain. Nunca imprime la llave.
 import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  CADA_MS, CANDADO, CANDADO_VENCE_MS, ENTRADA, LEIDOS, SESIONES_DIR, SIN_SESIONES_MS, archivoSesion, carpetas, elegirSesion, escribirEnSocket,
-  abrirAviso, cerrarAviso, esId, leerJson, llave, servidor, sesionesVivas,
+  CADA_MS, CANDADO, CANDADO_VENCE_MS, ENTRADA, LEIDOS, SIN_SESIONES_MS, carpetas, elegirSesion, escribirEnSocket,
+  abrirAviso, cerrarAviso, esId, leerJson, llave, servidor, sesionesVivas, limpiarRegistro, anotar,
 } from "./despertador-comun.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 
-/** Los tokens de sesiones que ya cerraron no quedan guardados. */
-function limpiarSesiones() {
-  const vivos = new Set(sesionesVivas().filter((s) => s.socket).map((s) => archivoSesion(s.socket)));
-  let nombres = [];
-  try { nombres = readdirSync(SESIONES_DIR); } catch { return; }
-  for (const n of nombres) if (!vivos.has(join(SESIONES_DIR, n))) rmSync(join(SESIONES_DIR, n), { force: true });
-}
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Lo que pidió el servidor para la próxima vuelta (proximo_s), si lo dijo. */
 let proximo = null;
@@ -72,19 +68,33 @@ async function acusarLeidos() {
 /** Lo ya escrito en una sesión. Si el acuse se perdió, el buzón lo vuelve a dar a los 2 min: se acusa
  *  de nuevo sin escribirlo otra vez. Vive lo que vive el proceso (una vuelta suelta no recuerda). */
 const entregados = new Set();
+/** Los avisos que esperan a que su sesión termine el turno: se reintentan en cada vuelta (el buzón no
+ *  los vuelve a dar hasta 2 min después de retirarlos). */
+const esperanSesion = new Map();
 
 async function entregar(aviso, sesiones) {
   if (!esId(aviso.id)) return;
+  esperanSesion.delete(aviso.id);
   if (entregados.has(aviso.id)) { await acusar(aviso.id, "entregado"); return; }
+  const enEntrada = join(ENTRADA, `${aviso.id}.json`);
+  // Un prompt ya lo sumó: lo acusa acusarLeidos, no se escribe otra vez.
+  if (existsSync(join(LEIDOS, `${aviso.id}.json`))) return;
   const s = elegirSesion(sesiones, aviso.tarea_id ?? null);
+  // La sesión que le toca está en un turno: no se le mete encima. Se guarda y se reintenta en la
+  // próxima vuelta.
+  if (s?.ocupada) { esperanSesion.set(aviso.id, aviso); return; }
   // Sin el id de la sesión, la guardia no podría saber qué sesión cuidar: va por el prompt.
   if (s?.socket && s.sesion) {
-    const token = leerJson(archivoSesion(s.socket))?.token;
     try {
       // Antes de escribir: si la sesión arranca el turno enseguida, la guardia ya lo encuentra abierto.
       abrirAviso(s.sesion, aviso.id, "socket");
-      await escribirEnSocket(s.socket, token, aviso.texto);
+      await escribirEnSocket(s.socket, s.token, aviso.texto);
       entregados.add(aviso.id);
+      // Lo escrito arranca un turno: el próximo aviso de esta misma vuelta espera a que termine.
+      s.ocupada = true;
+      // Si esperaba en entrada/ (no había sesión la vuelta anterior), ya entró: el próximo prompt no
+      // lo vuelve a sumar.
+      rmSync(enEntrada, { force: true });
       await acusar(aviso.id, "entregado", "por socket");
       return;
     } catch {
@@ -92,9 +102,9 @@ async function entregar(aviso, sesiones) {
       cerrarAviso(s.sesion, aviso.id);
     }
   }
-  const destino = join(ENTRADA, `${aviso.id}.json`);
-  // Ya estaba esperando o ya se leyó: no se duplica.
-  if (existsSync(destino) || existsSync(join(LEIDOS, `${aviso.id}.json`))) return;
+  const destino = enEntrada;
+  // Ya estaba esperando: no se duplica.
+  if (existsSync(destino)) return;
   writeFileSync(`${destino}.tmp`, JSON.stringify({ id: aviso.id, texto: aviso.texto, tarea_id: aviso.tarea_id ?? null }), { mode: 0o600 });
   renameSync(`${destino}.tmp`, destino);
 }
@@ -104,6 +114,8 @@ export async function vuelta() {
   await acusarLeidos();
   const sesiones = sesionesVivas();
   const { avisos = [], proximo_s } = await pedir("/api/agente/buzon");
+  const nuevos = new Set(avisos.map((a) => a?.id));
+  for (const a of [...esperanSesion.values()].filter((x) => !nuevos.has(x.id))) await entregar(a, sesiones);
   for (const a of avisos) {
     if (typeof a?.id === "string" && typeof a?.texto === "string") await entregar(a, sesiones);
   }
@@ -115,6 +127,7 @@ export async function vuelta() {
 
 async function principal() {
   carpetas();
+  let anotado = false;
   let ultimaConSesion = Date.now();
   let fallas = 0;
   let sinLlave = 0;
@@ -125,7 +138,11 @@ async function principal() {
     // El latido del candado: un candado viejo es de un despertador que murió sin limpiar (aunque el
     // sistema le haya dado su pid a otro proceso), y el próximo arranque lo reemplaza.
     writeFileSync(CANDADO, JSON.stringify({ pid: process.pid, root: AQUI, vivo_at: Date.now() }), { mode: 0o600 });
-    limpiarSesiones();
+    if (!anotado) {
+      anotado = true;
+      anotar("despertador arrancado");
+    }
+    limpiarRegistro();
     let abiertas = sesionesVivas().length;
     let pausa = Number(process.env.ONEBRAIN_DESPERTADOR_CADA_MS) || CADA_MS;
     if (abiertas) {

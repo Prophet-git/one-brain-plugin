@@ -2,20 +2,24 @@
 // En node y no en sh: anda igual en macOS, Linux y Windows (sin Git Bash, Claude Code corre los hooks
 // en PowerShell, y `node "<ruta>"` anda ahí y en cmd).
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
-import { homedir } from "node:os";
+import { homedir, uptime } from "node:os";
 import { dirname, join } from "node:path";
 
 export const CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "one-brain");
 export const DIR = process.env.ONEBRAIN_DESPERTADOR_DIR || join(CONFIG, "despertador");
-export const SESIONES_DIR = join(DIR, "sesiones");
+/** El registro propio de sesiones abiertas (<pid>.json): lo escriben los hooks del plugin. Carpeta
+ *  nueva a propósito: un despertador de una versión vieja del plugin limpia `sesiones/` a su manera. */
+export const SESIONES_DIR = join(DIR, "registro");
 export const ENTRADA = join(DIR, "entrada");
 export const LEIDOS = join(DIR, "leidos");
 export const CANDADO = join(DIR, "despertador.json");
 /** Las sesiones con un aviso de One Brain abierto (la guardia pide OK para lo riesgoso mientras tanto). */
 export const ABIERTOS = join(DIR, "abiertos");
-/** Donde Claude Code anota cada sesión abierta (<pid>.json, con su socket de mensajes). */
+/** Donde Claude Code anota cada sesión abierta (<pid>.json). Sólo se lee el nombre que puso la persona
+ *  (--name o /rename): si Claude Code cambia ese formato, se pierde el nombre y el aviso va por el
+ *  prompt, pero el latido y el buzón siguen (salen del registro propio). */
 export const CLAUDE_SESIONES = process.env.CLAUDE_SESIONES_DIR || join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "sessions");
 export const CADA_MS = 15_000;
 /** Un candado sin latido en este tiempo es de un despertador que murió sin limpiar. */
@@ -50,28 +54,102 @@ export function llave() {
   return /^ob_[A-Za-z0-9_-]+$/.test(t) ? t : null;
 }
 
-export const archivoSesion = (socket) => join(SESIONES_DIR, `${createHash("sha256").update(String(socket)).digest("hex").slice(0, 32)}.json`);
+/** Una sesión ocupada (en un turno) sin hook Stop en este tiempo se da por libre: un Esc no dispara Stop. */
+export const OCUPADA_VENCE_MS = 10 * 60_000;
+/** Sin CLAUDE_PID (no se sabe si el proceso vive) una sesión cuenta como abierta mientras sus hooks la
+ *  vean: un prompt, una herramienta o un fin de turno en este tiempo. */
+export const SIN_PID_VENCE_MS = 30 * 60_000;
+const pidDeClaude = () => {
+  const n = Number(process.env.CLAUDE_PID);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+/** El archivo de una sesión: por pid; sin pid, por el id de la sesión. */
+const claveRegistro = (pid, sesion) => (pid ? String(pid) : sesion ? `s-${createHash("sha256").update(String(sesion)).digest("hex").slice(0, 32)}` : null);
+const archivoRegistro = (clave) => join(SESIONES_DIR, `${clave}.json`);
+const ARCHIVO_REGISTRO = /^(\d+|s-[0-9a-f]{32})\.json$/;
+/** Cuándo arrancó la compu: una fila anterior es de antes de un reinicio y su pid puede ser de otro. */
+const arranqueCompu = () => Date.now() - uptime() * 1000;
+
+/** Anota ESTA sesión en el registro propio (hooks SessionStart y UserPromptSubmit, Fable 16-dic-2026):
+ *  el pid de Claude Code (CLAUDE_PID) y su socket y token de mensajes vienen en el entorno del hook; el id
+ *  de la sesión y la carpeta, en su JSON. La clave es el pid: /clear cambia el id de la sesión. Sin
+ *  CLAUDE_PID se anota por el id de la sesión y vale mientras sus hooks la vean (SIN_PID_VENCE_MS).
+ *  `ocupada`: true en un prompt o una herramienta, false en Stop, sin tocar si no se pasa. */
+export function registrarSesion({ sesion = null, cwd = null, ocupada } = {}) {
+  const pid = pidDeClaude();
+  const clave = claveRegistro(pid, typeof sesion === "string" ? sesion : null);
+  if (!clave) return;
+  mkdirSync(SESIONES_DIR, { recursive: true, mode: 0o700 });
+  const previo = leerJson(archivoRegistro(clave), {}) ?? {};
+  const fila = {
+    pid,
+    visto_at: Date.now(),
+    sesion: typeof sesion === "string" && sesion ? sesion : previo.sesion ?? null,
+    cwd: typeof cwd === "string" && cwd ? cwd : previo.cwd ?? null,
+    socket: process.env.CLAUDE_CODE_MESSAGING_SOCKET || previo.socket || null,
+    token: process.env.CLAUDE_CODE_MESSAGING_TOKEN || previo.token || null,
+    desde: Number(previo.desde) || Date.now(),
+    ocupada_at: ocupada === undefined ? previo.ocupada_at ?? null : ocupada ? Date.now() : null,
+  };
+  // Escritura atómica: el despertador lee el registro en cualquier momento.
+  const tmp = `${archivoRegistro(clave)}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(fila), { mode: 0o600 });
+  renameSync(tmp, archivoRegistro(clave));
+}
 
 export function vive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
 }
 
-/** Las sesiones de Claude Code abiertas ahora, la más nueva primero. */
-export function sesionesVivas() {
+/** El nombre que la persona le puso a la sesión (--name o /rename), o null. Lectura opcional del
+ *  archivo de Claude Code: un nombre automático no cuenta, y una sesión no interactiva tampoco. */
+function nombrePuesto(pid) {
+  const c = leerJson(join(CLAUDE_SESIONES, `${pid}.json`));
+  if (!c || c.nameSource !== "user" || (c.kind ?? "interactive") !== "interactive") return null;
+  return typeof c.name === "string" ? c.name : null;
+}
+
+/** Las sesiones de Claude Code abiertas ahora, del registro propio, la más nueva primero. Una fila de
+ *  un pid que ya no vive no cuenta (y el despertador la borra). */
+export function sesionesVivas(ahora = Date.now()) {
   let nombres = [];
-  try { nombres = readdirSync(CLAUDE_SESIONES).filter((n) => n.endsWith(".json")); } catch { return []; }
+  try { nombres = readdirSync(SESIONES_DIR).filter((n) => ARCHIVO_REGISTRO.test(n)); } catch { return []; }
   const out = [];
   for (const n of nombres) {
-    const s = leerJson(join(CLAUDE_SESIONES, n));
-    if (!s || !vive(Number(s.pid))) continue;
+    const s = leerJson(join(SESIONES_DIR, n));
+    if (!s || !filaViva(s, ahora)) continue;
+    const ocupadaAt = Number(s.ocupada_at) || 0;
     out.push({
-      pid: Number(s.pid), cwd: typeof s.cwd === "string" ? s.cwd : null, nombre: typeof s.name === "string" ? s.name : null,
-      socket: typeof s.messagingSocketPath === "string" ? s.messagingSocketPath : null, desde: Number(s.startedAt) || 0,
-      sesion: typeof s.sessionId === "string" ? s.sessionId : null,
+      pid: Number(s.pid) || null, cwd: typeof s.cwd === "string" ? s.cwd : null, nombre: s.pid ? nombrePuesto(Number(s.pid)) : null,
+      socket: typeof s.socket === "string" ? s.socket : null, token: typeof s.token === "string" ? s.token : null,
+      desde: Number(s.desde) || 0, sesion: typeof s.sesion === "string" ? s.sesion : null,
+      ocupada: ocupadaAt > 0 && ahora - ocupadaAt < OCUPADA_VENCE_MS,
     });
   }
   return out.sort((a, b) => b.desde - a.desde);
+}
+
+/** Una fila del registro sigue abierta: su pid vive y es de después del último arranque de la compu;
+ *  sin pid, sus hooks la vieron hace poco. */
+function filaViva(s, ahora = Date.now()) {
+  if (!s.pid) return ahora - (Number(s.visto_at) || 0) < SIN_PID_VENCE_MS;
+  return vive(Number(s.pid)) && (Number(s.desde) || 0) >= arranqueCompu() - 60_000;
+}
+
+/** Borra del registro las sesiones que ya no están abiertas. */
+export function limpiarRegistro() {
+  let nombres = [];
+  try { nombres = readdirSync(SESIONES_DIR); } catch { return; }
+  for (const n of nombres) {
+    // Un .tmp es una escritura de un hook a mitad de camino (registrarSesion): se deja, salvo que sea viejo.
+    if (n.endsWith(".tmp")) {
+      try { if (Date.now() - statSync(join(SESIONES_DIR, n)).mtimeMs > 60_000) rmSync(join(SESIONES_DIR, n), { force: true }); } catch {}
+      continue;
+    }
+    const s = ARCHIVO_REGISTRO.test(n) ? leerJson(join(SESIONES_DIR, n)) : null;
+    if (!s || !filaViva(s)) rmSync(join(SESIONES_DIR, n), { force: true });
+  }
 }
 
 /** La tarea atada a una carpeta (.onebrain-tarea, lo escribe el hook tarea-auto), subiendo hasta la raíz. */
@@ -86,16 +164,52 @@ export function tareaDeCarpeta(cwd) {
   return null;
 }
 
-/** A qué sesión va un aviso AL INSTANTE: la que trabaja esa tarea, o la que la persona llamó
- *  "one-brain". Nunca "la más nueva": puede ser un trabajador en el repo de un cliente, y un aviso entra
- *  como un turno de la persona (en bypass se ejecuta sin preguntar). Sin ninguna: null, y el aviso va
- *  con el próximo mensaje que escriba la persona (decisión de Chief, 10-dic-2026, opción A). */
+/** A qué sesión va un aviso AL INSTANTE, una sola regla para todo aviso (Fable, 16-dic-2026): la que
+ *  trabaja esa tarea; si no, la que la persona llamó "one-brain" a mano (--name o /rename). Sin
+ *  ninguna: null, y el aviso va con el próximo mensaje que escriba la persona (el prompt es el piso).
+ *  Nunca "la más nueva" a secas: puede ser un trabajador en el repo de un cliente, y un aviso entra
+ *  como un turno de la persona (en bypass se ejecuta sin preguntar). Si la elegida está ocupada, el
+ *  despertador espera (despertador.mjs). `sesiones` viene la más nueva primero (sesionesVivas). */
 export function elegirSesion(sesiones, tareaId) {
   if (tareaId) {
     const propia = sesiones.find((s) => s.cwd && tareaDeCarpeta(s.cwd) === String(tareaId).toLowerCase());
     if (propia) return propia;
   }
-  return sesiones.find((s) => s.nombre === NOMBRE_SESION) ?? null;
+  return sesiones.find((s) => s.nombre?.toLowerCase() === NOMBRE_SESION) ?? null;
+}
+
+/** Una línea en despertador.log (el proceso corre sin consola). Nunca tira. */
+export function anotar(texto) {
+  try {
+    const ruta = join(DIR, "despertador.log");
+    // Sin crecer para siempre: pasado 256 KB arranca de nuevo.
+    try { if (statSync(ruta).size > 256 * 1024) writeFileSync(ruta, "", { mode: 0o600 }); } catch {}
+    appendFileSync(ruta, `${new Date().toISOString()} ${texto}\n`, { mode: 0o600 });
+  } catch {}
+}
+
+/** Lo que entra en UN prompt (agentes que hablan, spec §5; la idea es BUDGETS.prompt de Agent Relay):
+ *  como mucho PROMPT_AVISOS avisos y PROMPT_CARACTERES caracteres. El primero entra siempre ENTERO: el
+ *  buzón ya lo topea a 20.000 y cortarlo acá le sacaría el cierre del bloque de terceros, el pie del
+ *  OK y el id para contestar. El resto espera al próximo prompt. */
+export const PROMPT_AVISOS = 3;
+export const PROMPT_CARACTERES = 6_000;
+export function presupuestoPrompt(avisos) {
+  const entran = [];
+  let usados = 0;
+  for (const a of avisos) {
+    if (entran.length >= PROMPT_AVISOS) break;
+    const texto = String(a?.texto ?? "");
+    if (!entran.length) {
+      entran.push(a);
+      usados += texto.length;
+      continue;
+    }
+    if (usados + texto.length > PROMPT_CARACTERES) break;
+    entran.push(a);
+    usados += texto.length;
+  }
+  return { entran, quedan: avisos.length - entran.length };
 }
 
 /** Escribe el aviso como un turno del usuario en la sesión, por su socket de mensajes. La línea de
