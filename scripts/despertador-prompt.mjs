@@ -15,9 +15,9 @@ function delHook() {
 try {
   const hook = delHook();
   const cwd = typeof hook.cwd === "string" ? hook.cwd : process.cwd();
-  // La sesión empieza un turno: el despertador no le escribe encima. También anota las sesiones que se
-  // abrieron antes de actualizar el plugin (no pasaron por el SessionStart nuevo).
-  if (llave()) { try { registrarSesion({ sesion: hook.session_id, cwd, ocupada: true }); } catch {} }
+  // Anota la sesión (y las que se abrieron antes de actualizar el plugin, que no pasaron por el
+  // SessionStart nuevo).
+  if (llave()) { try { registrarSesion({ sesion: hook.session_id, cwd }); } catch {} }
   const mia = tareaDeCarpeta(cwd);
   // Las tareas que trabaja alguna otra sesión abierta: su aviso es para ella, no para ésta.
   let deOtras = null;

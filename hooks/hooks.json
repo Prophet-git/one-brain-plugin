@@ -30,7 +30,7 @@
         "matcher": "*",
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/en-vivo.sh", "timeout": 5, "async": true },
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-ocupada.mjs\"", "timeout": 5, "async": true }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-visto.mjs\"", "timeout": 5, "async": true }
         ]
       }
     ],
@@ -45,7 +45,7 @@
         "matcher": "*",
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/en-vivo.sh", "timeout": 5, "async": true },
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-ocupada.mjs\"", "timeout": 5, "async": true }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-visto.mjs\"", "timeout": 5, "async": true }
         ]
       }
     ],
@@ -74,7 +74,7 @@
         "matcher": "permission_prompt",
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/en-vivo.sh", "timeout": 5, "async": true },
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-ocupada.mjs\"", "timeout": 5, "async": true }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/despertador-visto.mjs\"", "timeout": 5, "async": true }
         ]
       }
     ]

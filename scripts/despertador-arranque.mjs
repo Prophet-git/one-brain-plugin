@@ -18,10 +18,8 @@ try {
     carpetas();
     let hook = {};
     try { hook = JSON.parse(readFileSync(0, "utf8") || "{}"); } catch {}
-    // Un compact (o resume) puede llegar en medio de un turno: ahí no se toca la marca de ocupada.
-    const nueva = hook.source === "startup" || hook.source === "clear" || hook.source === undefined;
     try {
-      registrarSesion({ sesion: hook.session_id, cwd: typeof hook.cwd === "string" ? hook.cwd : process.cwd(), ...(nueva ? { ocupada: false } : {}) });
+      registrarSesion({ sesion: hook.session_id, cwd: typeof hook.cwd === "string" ? hook.cwd : process.cwd() });
     } catch {}
 
     const vivo = leerJson(CANDADO);

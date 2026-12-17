@@ -54,8 +54,6 @@ export function llave() {
   return /^ob_[A-Za-z0-9_-]+$/.test(t) ? t : null;
 }
 
-/** Una sesión ocupada (en un turno) sin hook Stop en este tiempo se da por libre: un Esc no dispara Stop. */
-export const OCUPADA_VENCE_MS = 10 * 60_000;
 /** Sin CLAUDE_PID (no se sabe si el proceso vive) una sesión cuenta como abierta mientras sus hooks la
  *  vean: un prompt, una herramienta o un fin de turno en este tiempo. */
 export const SIN_PID_VENCE_MS = 30 * 60_000;
@@ -74,8 +72,8 @@ const arranqueCompu = () => Date.now() - uptime() * 1000;
  *  el pid de Claude Code (CLAUDE_PID) y su socket y token de mensajes vienen en el entorno del hook; el id
  *  de la sesión y la carpeta, en su JSON. La clave es el pid: /clear cambia el id de la sesión. Sin
  *  CLAUDE_PID se anota por el id de la sesión y vale mientras sus hooks la vean (SIN_PID_VENCE_MS).
- *  `ocupada`: true en un prompt o una herramienta, false en Stop, sin tocar si no se pasa. */
-export function registrarSesion({ sesion = null, cwd = null, ocupada } = {}) {
+ */
+export function registrarSesion({ sesion = null, cwd = null } = {}) {
   const pid = pidDeClaude();
   const clave = claveRegistro(pid, typeof sesion === "string" ? sesion : null);
   if (!clave) return;
@@ -89,7 +87,6 @@ export function registrarSesion({ sesion = null, cwd = null, ocupada } = {}) {
     socket: process.env.CLAUDE_CODE_MESSAGING_SOCKET || previo.socket || null,
     token: process.env.CLAUDE_CODE_MESSAGING_TOKEN || previo.token || null,
     desde: Number(previo.desde) || Date.now(),
-    ocupada_at: ocupada === undefined ? previo.ocupada_at ?? null : ocupada ? Date.now() : null,
   };
   // Escritura atómica: el despertador lee el registro en cualquier momento.
   const tmp = `${archivoRegistro(clave)}.${process.pid}.tmp`;
@@ -102,31 +99,56 @@ export function vive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
 }
 
-/** El nombre que la persona le puso a la sesión (--name o /rename), o null. Lectura opcional del
- *  archivo de Claude Code: un nombre automático no cuenta, y una sesión no interactiva tampoco. */
-function nombrePuesto(pid) {
-  const c = leerJson(join(CLAUDE_SESIONES, `${pid}.json`));
-  if (!c || c.nameSource !== "user" || (c.kind ?? "interactive") !== "interactive") return null;
-  return typeof c.name === "string" ? c.name : null;
+/** Lo que se lee, opcional, del archivo de Claude Code de esa sesión: el nombre que le puso la persona
+ *  (--name o /rename; uno automático no cuenta) y si es interactiva. Sin archivo: sin nombre e
+ *  interactiva (lo que la anotó fue un hook de una sesión de verdad). */
+function deClaude(pid) {
+  const c = pid ? leerJson(join(CLAUDE_SESIONES, `${pid}.json`)) : null;
+  const interactiva = (c?.kind ?? "interactive") === "interactive";
+  return { interactiva, nombre: c && c.nameSource === "user" && interactiva && typeof c.name === "string" ? c.name : null };
 }
 
-/** Las sesiones de Claude Code abiertas ahora, del registro propio, la más nueva primero. Una fila de
- *  un pid que ya no vive no cuenta (y el despertador la borra). */
+/** El token de mensajes que dejó el SessionStart de una versión anterior del plugin, por socket. */
+const tokenViejo = (socket) => leerJson(join(DIR, "sesiones", `${createHash("sha256").update(String(socket)).digest("hex").slice(0, 32)}.json`))?.token ?? null;
+
+/** Las sesiones abiertas antes de actualizar el plugin: no pasaron por los hooks nuevos y no están en el
+ *  registro. Se leen, como respaldo, del archivo de Claude Code (lo que hacía la versión anterior), así
+ *  nadie tiene que reiniciar Claude Code para seguir recibiendo. Si ese formato cambia, sólo se pierde
+ *  este respaldo: el registro sigue andando. */
+function sesionesDeAntes(conocidas, sesionesConocidas) {
+  let nombres = [];
+  try { nombres = readdirSync(CLAUDE_SESIONES).filter((n) => n.endsWith(".json")); } catch { return []; }
+  const out = [];
+  for (const n of nombres) {
+    const c = leerJson(join(CLAUDE_SESIONES, n));
+    const pid = Number(c?.pid);
+    if (!c || conocidas.has(pid) || sesionesConocidas.has(c.sessionId) || !vive(pid)) continue;
+    const socket = typeof c.messagingSocketPath === "string" ? c.messagingSocketPath : null;
+    const { interactiva, nombre } = deClaude(pid);
+    out.push({
+      pid, cwd: typeof c.cwd === "string" ? c.cwd : null, nombre, interactiva, socket, token: socket ? tokenViejo(socket) : null,
+      desde: Number(c.startedAt) || 0, sesion: typeof c.sessionId === "string" ? c.sessionId : null,
+    });
+  }
+  return out;
+}
+
+/** Las sesiones de Claude Code abiertas ahora, la más nueva primero: las del registro propio y, de
+ *  respaldo, las abiertas antes de actualizar el plugin (sesionesDeAntes). */
 export function sesionesVivas(ahora = Date.now()) {
   let nombres = [];
-  try { nombres = readdirSync(SESIONES_DIR).filter((n) => ARCHIVO_REGISTRO.test(n)); } catch { return []; }
+  try { nombres = readdirSync(SESIONES_DIR).filter((n) => ARCHIVO_REGISTRO.test(n)); } catch {}
   const out = [];
   for (const n of nombres) {
     const s = leerJson(join(SESIONES_DIR, n));
     if (!s || !filaViva(s, ahora)) continue;
-    const ocupadaAt = Number(s.ocupada_at) || 0;
     out.push({
-      pid: Number(s.pid) || null, cwd: typeof s.cwd === "string" ? s.cwd : null, nombre: s.pid ? nombrePuesto(Number(s.pid)) : null,
+      pid: Number(s.pid) || null, cwd: typeof s.cwd === "string" ? s.cwd : null, ...deClaude(Number(s.pid) || null),
       socket: typeof s.socket === "string" ? s.socket : null, token: typeof s.token === "string" ? s.token : null,
       desde: Number(s.desde) || 0, sesion: typeof s.sesion === "string" ? s.sesion : null,
-      ocupada: ocupadaAt > 0 && ahora - ocupadaAt < OCUPADA_VENCE_MS,
     });
   }
+  out.push(...sesionesDeAntes(new Set(out.map((s) => s.pid).filter(Boolean)), new Set(out.map((s) => s.sesion).filter(Boolean))));
   return out.sort((a, b) => b.desde - a.desde);
 }
 
@@ -164,18 +186,40 @@ export function tareaDeCarpeta(cwd) {
   return null;
 }
 
-/** A qué sesión va un aviso AL INSTANTE, una sola regla para todo aviso (Fable, 16-dic-2026): la que
- *  trabaja esa tarea; si no, la que la persona llamó "one-brain" a mano (--name o /rename). Sin
- *  ninguna: null, y el aviso va con el próximo mensaje que escriba la persona (el prompt es el piso).
- *  Nunca "la más nueva" a secas: puede ser un trabajador en el repo de un cliente, y un aviso entra
- *  como un turno de la persona (en bypass se ejecuta sin preguntar). Si la elegida está ocupada, el
- *  despertador espera (despertador.mjs). `sesiones` viene la más nueva primero (sesionesVivas). */
+/** ¿La carpeta es una copia de git aparte (worktree enlazado: su .git es un archivo que apunta a
+ *  .git/worktrees/; un submódulo no)? Subiendo hasta la raíz. Así trabajan los trabajadores de Orca y
+ *  los worktrees de Claude Code. */
+export function enCopiaAparte(cwd) {
+  for (let d = cwd; d; ) {
+    const g = join(d, ".git");
+    try { if (statSync(g).isFile()) return /[\\/]worktrees[\\/]/.test(leer(g) || ""); return false; } catch {}
+    const arriba = dirname(d);
+    if (arriba === d) return false;
+    d = arriba;
+  }
+  return false;
+}
+
+/** Un trabajador: tiene su encargo (.onebrain-tarea) y trabaja en una copia aparte. Una carpeta
+ *  principal con .onebrain-tarea (el hook de tareas lo escribe también ahí) es la de la persona. */
+export const esTrabajador = (cwd) => !!tareaDeCarpeta(cwd) && enCopiaAparte(cwd);
+
+/** A qué sesión va un aviso AL INSTANTE, una sola regla para todo aviso (Bauti y Chief, 16-dic-2026: la
+ *  asignación y la alarma caen al instante en la sesión de la persona, se llame como se llame): la que
+ *  trabaja esa tarea; si no, la que la persona llamó "one-brain" a mano; si no, la sesión interactiva
+ *  más nueva que no es un trabajador (esTrabajador). Se le escribe aunque esté a
+ *  mitad de un turno: Claude Code lo encola. Riesgo conocido: una sesión abierta en el repo de un
+ *  cliente sin .onebrain-tarea también puede recibirlo; la guardia pide OK para lo riesgoso mientras
+ *  el aviso está abierto. Sin ninguna: null, y el aviso va con el próximo mensaje que escriba la
+ *  persona. `sesiones` viene la más nueva primero (sesionesVivas). */
 export function elegirSesion(sesiones, tareaId) {
   if (tareaId) {
     const propia = sesiones.find((s) => s.cwd && tareaDeCarpeta(s.cwd) === String(tareaId).toLowerCase());
     if (propia) return propia;
   }
-  return sesiones.find((s) => s.nombre?.toLowerCase() === NOMBRE_SESION) ?? null;
+  const nombrada = sesiones.find((s) => s.nombre?.toLowerCase() === NOMBRE_SESION);
+  if (nombrada) return nombrada;
+  return sesiones.find((s) => s.interactiva !== false && s.socket && s.cwd && !esTrabajador(s.cwd)) ?? null;
 }
 
 /** Una línea en despertador.log (el proceso corre sin consola). Nunca tira. */

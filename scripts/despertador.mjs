@@ -3,8 +3,8 @@
 // persona mientras tenga una sesión de Claude Code abierta. Cada 15 s le pide a One Brain lo que hay
 // para su Claude (GET /api/agente/buzon, con la llave de la compu; ese pedido también cuenta como su
 // latido) y lo entrega:
-//   - por el socket de mensajes de la sesión que le toca (elegirSesion), al instante, y acusa
-//     "entregado"; si esa sesión está en un turno, espera a que termine (no se le mete encima);
+//   - por el socket de mensajes de la sesión que le toca (elegirSesion), al instante aunque esté a
+//     mitad de un turno (Claude Code lo encola), y acusa "entregado";
 //   - si no hay sesión que le toque, lo deja en entrada/ para el hook UserPromptSubmit, que lo suma al
 //     próximo prompt; cuando el hook lo pasa a leidos/, acusa "entregado".
 // Las sesiones salen del registro propio que escriben los hooks del plugin (registrarSesion), no del
@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CADA_MS, CANDADO, CANDADO_VENCE_MS, ENTRADA, LEIDOS, SIN_SESIONES_MS, carpetas, elegirSesion, escribirEnSocket,
-  abrirAviso, cerrarAviso, esId, leerJson, llave, servidor, sesionesVivas, limpiarRegistro, anotar,
+  abrirAviso, cerrarAviso, esId, leerJson, llave, servidor, sesionesVivas, limpiarRegistro, anotar, vive,
 } from "./despertador-comun.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -68,21 +68,14 @@ async function acusarLeidos() {
 /** Lo ya escrito en una sesión. Si el acuse se perdió, el buzón lo vuelve a dar a los 2 min: se acusa
  *  de nuevo sin escribirlo otra vez. Vive lo que vive el proceso (una vuelta suelta no recuerda). */
 const entregados = new Set();
-/** Los avisos que esperan a que su sesión termine el turno: se reintentan en cada vuelta (el buzón no
- *  los vuelve a dar hasta 2 min después de retirarlos). */
-const esperanSesion = new Map();
 
 async function entregar(aviso, sesiones) {
   if (!esId(aviso.id)) return;
-  esperanSesion.delete(aviso.id);
   if (entregados.has(aviso.id)) { await acusar(aviso.id, "entregado"); return; }
   const enEntrada = join(ENTRADA, `${aviso.id}.json`);
   // Un prompt ya lo sumó: lo acusa acusarLeidos, no se escribe otra vez.
   if (existsSync(join(LEIDOS, `${aviso.id}.json`))) return;
   const s = elegirSesion(sesiones, aviso.tarea_id ?? null);
-  // La sesión que le toca está en un turno: no se le mete encima. Se guarda y se reintenta en la
-  // próxima vuelta.
-  if (s?.ocupada) { esperanSesion.set(aviso.id, aviso); return; }
   // Sin el id de la sesión, la guardia no podría saber qué sesión cuidar: va por el prompt.
   if (s?.socket && s.sesion) {
     try {
@@ -90,16 +83,16 @@ async function entregar(aviso, sesiones) {
       abrirAviso(s.sesion, aviso.id, "socket");
       await escribirEnSocket(s.socket, s.token, aviso.texto);
       entregados.add(aviso.id);
-      // Lo escrito arranca un turno: el próximo aviso de esta misma vuelta espera a que termine.
-      s.ocupada = true;
       // Si esperaba en entrada/ (no había sesión la vuelta anterior), ya entró: el próximo prompt no
       // lo vuelve a sumar.
       rmSync(enEntrada, { force: true });
+      anotar(`entregado ${aviso.id} por socket a la sesión ${s.sesion}`);
       await acusar(aviso.id, "entregado", "por socket");
       return;
     } catch {
       // El socket no contestó: va por el próximo prompt, que es lo que queda.
       cerrarAviso(s.sesion, aviso.id);
+      fallaSocket.set(aviso.id, Date.now());
     }
   }
   const destino = enEntrada;
@@ -107,15 +100,45 @@ async function entregar(aviso, sesiones) {
   if (existsSync(destino)) return;
   writeFileSync(`${destino}.tmp`, JSON.stringify({ id: aviso.id, texto: aviso.texto, tarea_id: aviso.tarea_id ?? null }), { mode: 0o600 });
   renameSync(`${destino}.tmp`, destino);
+  // No queda en silencio: el panel dice "esperando sesión". Entra apenas haya una (reintentarEntrada)
+  // o con el próximo prompt. Si One Brain contesta que ya se leyó, no queda para el prompt.
+  if (await acusarEspera(aviso.id)) anotar(`esperando sesión ${aviso.id}`);
+  else rmSync(destino, { force: true });
+}
+
+/** Un aviso cuyo socket falló no se reintenta en cada vuelta: espera este tiempo (o el prompt). */
+const REINTENTO_SOCKET_MS = 2 * 60_000;
+const fallaSocket = new Map();
+
+/** "esperando" con motivo sesion_cerrada. Devuelve si la entrega sigue viva: One Brain contesta su
+ *  estado, y una que ya se leyó (el agente la acusó por su cuenta) o ya se entregó no sigue. Si no
+ *  contesta (sin red, o un servidor viejo), se la da por viva: lo que espera sigue en entrada/. */
+const acusarEspera = (id) =>
+  pedir("/api/agente/buzon/acuse", { method: "POST", body: JSON.stringify({ id, estado: "esperando", motivo: "sesion_cerrada" }) })
+    .then((r) => !(r?.ya_recibido || (typeof r?.estado === "string" && !["pendiente", "en_camino"].includes(r.estado))), (e) => !(e instanceof Definitivo));
+
+/** Lo que espera en entrada/ porque no había sesión: apenas aparece una que le toca, entra por el
+ *  socket (entregar lo saca de entrada/ y lo acusa). Lo que ya sumó un prompt está en leidos/. */
+async function reintentarEntrada(sesiones) {
+  let nombres = [];
+  try { nombres = readdirSync(ENTRADA).filter((n) => n.endsWith(".json")); } catch { return; }
+  for (const n of nombres) {
+    const a = leerJson(join(ENTRADA, n));
+    if (!a || !esId(a.id) || typeof a.texto !== "string" || !elegirSesion(sesiones, a.tarea_id ?? null)?.socket) continue;
+    if (Date.now() - (fallaSocket.get(a.id) ?? 0) < REINTENTO_SOCKET_MS) continue;
+    // Antes de escribirlo, si sigue vivo: pudo leerse mientras esperaba (16-dic-2026: dos avisos de una
+    // tarea ya leídos se escribieron otra vez en la sesión de Chief).
+    if (!(await acusarEspera(a.id))) { rmSync(join(ENTRADA, n), { force: true }); continue; }
+    await entregar(a, sesiones);
+  }
 }
 
 export async function vuelta() {
   carpetas();
   await acusarLeidos();
   const sesiones = sesionesVivas();
+  await reintentarEntrada(sesiones);
   const { avisos = [], proximo_s } = await pedir("/api/agente/buzon");
-  const nuevos = new Set(avisos.map((a) => a?.id));
-  for (const a of [...esperanSesion.values()].filter((x) => !nuevos.has(x.id))) await entregar(a, sesiones);
   for (const a of avisos) {
     if (typeof a?.id === "string" && typeof a?.texto === "string") await entregar(a, sesiones);
   }
@@ -134,7 +157,9 @@ async function principal() {
   for (;;) {
     // Otro despertador (otra versión del plugin) tomó el candado: éste se va.
     const candado = leerJson(CANDADO);
-    if (candado && candado.pid !== process.pid && Date.now() - Number(candado.vivo_at) < CANDADO_VENCE_MS) return;
+    // Sólo si ese otro sigue vivo: al actualizar el plugin, el arranque mata al viejo, y su latido recién
+    // escrito no puede echar al nuevo (16-dic-2026: el despertador nuevo se iba y nadie retiraba).
+    if (candado && candado.pid !== process.pid && vive(Number(candado.pid)) && Date.now() - Number(candado.vivo_at) < CANDADO_VENCE_MS) return;
     // El latido del candado: un candado viejo es de un despertador que murió sin limpiar (aunque el
     // sistema le haya dado su pid a otro proceso), y el próximo arranque lo reemplaza.
     writeFileSync(CANDADO, JSON.stringify({ pid: process.pid, root: AQUI, vivo_at: Date.now() }), { mode: 0o600 });
