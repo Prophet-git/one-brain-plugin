@@ -2,12 +2,19 @@
 # Lo que comparten los hooks del plugin que trabajan con la tarea de la copia (en-vivo.sh,
 # tarea-arranque.sh y tarea-stop.sh). Se carga con `.`; no imprime nada.
 
+# Las GIT_* las puede poner el settings.json de un repo, y harían pasar a este repo por otro.
+for _v in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
+
 # ob_tarea_de_copia <carpeta>: lee <carpeta>/.onebrain-tarea. Primera línea, el id de la tarea (un
 # UUID); segunda, opcional, el slug del team si la tarea es de otro team del dueño. Deja OB_TAREA_ID y
 # OB_TAREA_TEAM. Un archivo con otra cosa cuenta como que no hay tarea: su contenido no sale de acá.
 ob_tarea_de_copia() {
   OB_TAREA_ID=; OB_TAREA_TEAM=
   [ -f "$1/.onebrain-tarea" ] || return 1
+  # La elige la persona en su copia: una versionada vino con el repo y no es la tarea de nadie. Sin
+  # mirar mayúsculas: en una Mac, .Onebrain-Tarea es el mismo archivo.
+  # Sin XDG_CONFIG_HOME sólo acá: gh, que corre después, encuentra ahí la sesión de la persona.
+  ! env -u XDG_CONFIG_HOME git -C "$1" ls-files --error-unmatch ':(icase).onebrain-tarea' >/dev/null 2>&1 || return 1
   _obt=$(head -n 1 "$1/.onebrain-tarea" | tr -d '[:space:]' | tr 'A-F' 'a-f')
   case "$_obt" in
     [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;

@@ -26,6 +26,8 @@ nuevo_home() {
 #!/bin/sh
 printf '%s\n' "$*" >> "$HOME/curl-args.log"
 cat >> "$HOME/curl-cuerpo.log"
+# Qué le toca a esta llave: la de un bot, que no tiene a quién decirle que se ve.
+case "$*" in */api/agente/trabajando*) [ -f "$HOME/lista.json" ] && { cat "$HOME/lista.json"; printf '\n200'; exit 0; }; printf '%s\n200' '{"persona":false,"team":"acme","teams":[],"proyectos":[]}' ;; esac
 exit 0
 CURL
   chmod 755 "$H/falsos/curl"
@@ -68,7 +70,7 @@ rm -rf "$H"
 
 # 4. Si la app de Mac o la línea de ob ya lo registraron en settings.json, el del plugin no manda
 #    (si no, cada evento llega dos veces).
-H=$(nuevo_home)
+H=$(nuevo_home); mkdir -p "$H/.config/one-brain/en-vivo"; cp "$DIR/../core/en-vivo/hook.sh" "$H/.config/one-brain/en-vivo/hook.sh"
 # Registrado para el evento que llega (PreToolUse): desde la vuelta 7 se mira por evento (caso 5c).
 printf '{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"ONEBRAIN_URL=x %s/.config/one-brain/en-vivo/hook.sh"}]}]}}' "$H" > "$H/.claude/settings.json"
 correr "$H" ONEBRAIN_AGENTE_TOKEN=ob_ag_prueba ONEBRAIN_TAREA="$TAREA"; st=$?
@@ -112,7 +114,7 @@ PY
 then ok "hooks.json registra Notification con permission_prompt"; else bad "hooks.json registra Notification con permission_prompt" "mirá $HOOKS"; fi
 
 # 5c. Con la app instalada (registra Pre, Post y Stop, no Notification): el permiso lo manda el plugin.
-H=$(nuevo_home)
+H=$(nuevo_home); mkdir -p "$H/.config/one-brain/en-vivo"; cp "$DIR/../core/en-vivo/hook.sh" "$H/.config/one-brain/en-vivo/hook.sh"
 cat > "$H/.claude/settings.json" <<'JSON'
 {"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"/x/.config/one-brain/en-vivo/hook.sh"}]}],"Stop":[{"hooks":[{"type":"command","command":"/x/.config/one-brain/en-vivo/hook.sh"}]}]}}
 JSON
@@ -132,6 +134,49 @@ if [ -f "$REPO/scripts/en-vivo/hook.sh" ]; then
   if cmp -s "$REPO/scripts/en-vivo/hook.sh" "$DIR/../core/en-vivo/hook.sh"; then ok "core/en-vivo/hook.sh es scripts/en-vivo/hook.sh"
   else bad "core/en-vivo/hook.sh es scripts/en-vivo/hook.sh" "corré npm run ob:generar"; fi
 fi
+
+# 7. Una copia vieja del hook (la que dejó la app o la línea de ob) no sabe que la persona apagó el repo: el
+#    arranque la cambia por la de ahora. Sin copia no crea nada; un enlace de la persona no se toca.
+H=$(nuevo_home); mkdir -p "$H/.config/one-brain/en-vivo"
+VIEJA="$H/.config/one-brain/en-vivo/hook.sh"; printf '#!/bin/sh\n# vieja\n' > "$VIEJA"; chmod 755 "$VIEJA"
+EVENTO='{"hook_event_name":"SessionStart","session_id":"s1","source":"startup"}'
+correr "$H" CLAUDE_CODE_ENTRYPOINT=sdk-cli
+if cmp -s "$VIEJA" "$DIR/../core/en-vivo/hook.sh" && [ -x "$VIEJA" ]; then ok "el arranque actualiza la copia vieja del hook"; else bad "el arranque actualiza la copia vieja del hook" "$(head -2 "$VIEJA")"; fi
+rm -rf "$H"; H=$(nuevo_home); correr "$H" CLAUDE_CODE_ENTRYPOINT=cli
+if [ ! -e "$H/.config/one-brain/en-vivo" ]; then ok "sin copia, el arranque no crea una"; else bad "sin copia, el arranque no crea una" "la creó"; fi
+mkdir -p "$H/.config/one-brain/en-vivo"; printf 'mio\n' > "$H/mio.sh"; ln -s "$H/mio.sh" "$H/.config/one-brain/en-vivo/hook.sh"
+correr "$H" CLAUDE_CODE_ENTRYPOINT=cli
+if [ "$(cat "$H/mio.sh")" = mio ] && [ -L "$H/.config/one-brain/en-vivo/hook.sh" ]; then ok "un enlace de la persona no se toca"; else bad "un enlace de la persona no se toca" "lo pisó"; fi
+rm -rf "$H"
+
+# 8. Una persona, con su llave en el archivo: qué cuenta como que leyó el aviso, y quién elige la tarea.
+persona_nueva() {
+  H=$(nuevo_home); mkdir -p "$H/.config/one-brain" "$H/r"; git init -q "$H/r"; git -C "$H/r" remote add origin git@github.com:acme/tienda.git
+  printf 'ob_acme_prueba\n' > "$H/.config/one-brain/token"; chmod 600 "$H/.config/one-brain/token"
+  printf 'http://127.0.0.1:3999\n' > "$H/.config/one-brain/servidor"
+  printf '{"persona":true,"team":"acme","teams":[],"proyectos":[{"id":"aaaaaaaa-0000-4000-8000-0000000000aa","team":"acme","repos":["github.com/acme/tienda"]}]}' > "$H/lista.json"
+}
+evento() { EVENTO="{\"hook_event_name\":\"$1\",\"session_id\":\"s1\",\"tool_name\":\"Read\",\"cwd\":\"$H/r\",\"prompt\":\"seguí\"}"; shift; correr "$H" CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_PROJECT_DIR="$H/r" "$@"; }
+salio() { grep -v '/api/agente/trabajando$' "$H/curl-args.log" 2>/dev/null; }
+
+persona_nueva; evento SessionStart > "$H/aviso"
+# El arranque tardó: el encargo de la línea que abrió la sesión llega mucho después del aviso.
+touch -t 202001010000 "$H/.local/state/one-brain/avisos/"* 2>/dev/null; evento UserPromptSubmit; evento PreToolUse
+if grep -q systemMessage "$H/aviso" && [ -z "$(salio)" ]; then ok 'claude "encargo": el primer mensaje no cuenta como leído'; else bad 'claude "encargo": el primer mensaje no cuenta como leído' "$(salio)"; fi
+evento UserPromptSubmit; evento PreToolUse
+if salio | grep -q 'trabajando?team=acme'; then ok "el segundo, sí"; else bad "el segundo, sí" "no salió nada"; fi
+rm -f "$H/curl-args.log"; printf '%s\n' "$TAREA" > "$H/r/.Onebrain-Tarea"; git -C "$H/r" add -f .Onebrain-Tarea
+evento PreToolUse; evento PreToolUse ONEBRAIN_TAREA="$TAREA"
+if [ -n "$(salio)" ] && ! salio | grep -q eventos; then ok "ni un .Onebrain-Tarea versionado ni ONEBRAIN_TAREA del repo eligen la tarea"; else bad "ni un .Onebrain-Tarea versionado ni ONEBRAIN_TAREA del repo eligen la tarea" "$(salio)"; fi
+rm -rf "$H"
+
+# 9. Registrado en settings.json, pero la copia es un enlace a una versión vieja: no se le cede el evento.
+H=$(nuevo_home); mkdir -p "$H/.config/one-brain/en-vivo"; printf '#!/bin/sh\n' > "$H/vieja.sh"; ln -s "$H/vieja.sh" "$H/.config/one-brain/en-vivo/hook.sh"
+printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"%s/.config/one-brain/en-vivo/hook.sh"}]}]}}' "$H" > "$H/.claude/settings.json"
+EVENTO='{"hook_event_name":"PreToolUse","tool_name":"Read","tool_use_id":"tu1","session_id":"s1"}'
+correr "$H" ONEBRAIN_AGENTE_TOKEN=ob_ag_prueba ONEBRAIN_TAREA="$TAREA" ONEBRAIN_URL=http://127.0.0.1:4111
+if grep -q eventos "$H/curl-args.log" 2>/dev/null; then ok "a un enlace a una versión vieja no se le cede el evento"; else bad "a un enlace a una versión vieja no se le cede el evento" "no mandó"; fi
+rm -rf "$H"
 
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

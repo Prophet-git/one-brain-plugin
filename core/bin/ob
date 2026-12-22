@@ -315,6 +315,46 @@ async function actualizar(conf) {
   }
 }
 
+/** La card viva de una instalación de antes, de la línea de alta o de la app de Mac: el hook de ahora y los
+ *  dos eventos que no registraba (al abrir se le muestra a la persona que su team la ve, y con lo que
+ *  escribe se sabe que lo leyó; sin eso el hook no manda nada). Sólo si nuestro hook ya está en
+ *  settings.json, y con el mismo comando: no instala ni cambia de servidor a nadie. No tira nunca. */
+const MARCA_VIVO = ".config/one-brain/en-vivo/hook.sh";
+async function actualizarVivo(conf) {
+  if (!conf.url) return;
+  try {
+    const hook = path.join(home(), MARCA_VIVO);
+    if (!fs.lstatSync(hook).isFile()) return;
+    // Puede ser un enlace a los dotfiles de la persona: se escribe el archivo de verdad.
+    const ajustes = fs.realpathSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home(), ".claude"), "settings.json"));
+    const crudo = fs.readFileSync(ajustes, "utf8");
+    const d = JSON.parse(crudo);
+    const nuestro = (lista) => (Array.isArray(lista) ? lista : []).flatMap((g) => (g && Array.isArray(g.hooks) ? g.hooks : [])).find((x) => String(x && x.command).includes(MARCA_VIVO));
+    const uno = Object.values(d.hooks || {}).map(nuestro).find(Boolean);
+    if (!uno) return;
+    const res = await obFetch(`${conf.url}/api/ob?parte=en-vivo`, { signal: AbortSignal.timeout(Number(process.env.OB_ACTUALIZAR_TIMEOUT_MS) || 4000) });
+    const texto = res.ok ? await res.text() : "";
+    const sha = crypto.createHash("sha256").update(texto).digest("hex").slice(0, 12);
+    if (!texto.startsWith("#!/bin/sh\n") || res.headers.get("x-ob-version") !== sha) return;
+    const cambiar = (destino, contenido, mode) => {
+      const tmp = `${destino}.onebrain-tmp.${process.pid}`;
+      fs.writeFileSync(tmp, contenido, { mode });
+      fs.chmodSync(tmp, mode);
+      fs.renameSync(tmp, destino);
+    };
+    if (fs.readFileSync(hook, "utf8") !== texto) cambiar(hook, texto, 0o755);
+    let falta = false;
+    for (const [ev, filtro] of [["SessionStart", { matcher: "startup|resume|clear" }], ["UserPromptSubmit", {}]]) {
+      if (nuestro(d.hooks[ev])) continue;
+      d.hooks[ev] = [...(Array.isArray(d.hooks[ev]) ? d.hooks[ev] : []), { ...filtro, hooks: [{ type: "command", command: uno.command, timeout: 5 }] }];
+      falta = true;
+    }
+    if (!falta) return;
+    fs.copyFileSync(ajustes, `${ajustes}.bak-onebrain`);
+    cambiar(ajustes, JSON.stringify(d, null, 2) + "\n", fs.statSync(ajustes).mode & 0o777);
+  } catch { /* sin card viva, sin red o con un settings.json raro: queda como estaba */ }
+}
+
 /** La de todos los días: callada salvo que se haya actualizado. */
 async function actualizarSolo(conf) {
   if (process.env.OB_SIN_ACTUALIZAR === "1" || !esInstalado()) return;
@@ -324,6 +364,7 @@ async function actualizarSolo(conf) {
     fs.mkdirSync(path.dirname(m), { recursive: true, mode: 0o700 });
     fs.writeFileSync(m, `${new Date().toISOString()}\n`);
   } catch { return; /* sin poder dejar la marca, se preguntaría en cada comando */ }
+  await actualizarVivo(conf);
   const r = await actualizar(conf);
   if (r.estado === "actualizado") process.stderr.write(`ob: se actualizó solo (${r.de} → ${r.a}).\n`);
 }
@@ -1145,6 +1186,7 @@ async function main(argv) {
   if (primero === "hook") { process.stdout.write(`${hook()}\n`); return 0; }
   const conf = configuracion();
   if (primero === "actualizar") {
+    await actualizarVivo(conf);
     const r = await actualizar(conf);
     if (r.estado === "actualizado") { process.stdout.write(`actualizado: ${r.de} → ${r.a}\n`); return 0; }
     if (r.estado === "al-dia") { process.stdout.write(`al día: ${r.de}\n`); return 0; }

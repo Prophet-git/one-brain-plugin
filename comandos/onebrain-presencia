@@ -1,0 +1,18 @@
+#!/bin/sh
+# ¿El team ve cuándo trabajás en este repo? Sin argumentos lo dice; `apagar` lo corta y `prender` lo
+# devuelve. Vale para el repo de la carpeta donde se corre, en esta computadora, y queda guardado en
+# ~/.config/one-brain/presencia. El trabajo lo hace scripts/en-vivo/hook.sh, el mismo que manda los avisos.
+SRC=$0
+while [ -L "$SRC" ]; do
+  ENLACE_DIR=$(CDPATH= cd -- "$(dirname -- "$SRC")" && pwd)
+  SRC=$(readlink "$SRC")
+  case $SRC in /*) ;; *) SRC="$ENLACE_DIR/$SRC" ;; esac
+done
+DIR=$(CDPATH= cd -- "$(dirname -- "$SRC")" && pwd)
+case "${1:-ver}" in
+  ver|apagar|prender) ;;
+  *) echo "Uso: onebrain-presencia [ver | apagar | prender], parado en el repo." >&2; exit 2 ;;
+esac
+SALIDA=$(printf '{}' | CLAUDE_PROJECT_DIR=$(pwd) sh "$DIR/../scripts/en-vivo.sh" "${1:-ver}")
+[ -n "$SALIDA" ] || { echo "No pude guardarlo en ~/.config/one-brain/presencia (hace falta python3). No cambió nada." >&2; exit 1; }
+printf '%s\n' "$SALIDA"
