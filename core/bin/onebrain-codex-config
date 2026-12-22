@@ -76,7 +76,20 @@ if [ "$TOKEN" = "--reconciliar" ]; then
       dentro && /^[[:space:]]*x-onebrain-client[[:space:]]*=/ { print "si"; exit }
     ' "$CONFIG" 2>/dev/null || true)
   fi
-  [ "$DESEADO" = "$ACTUAL" ] && [ "$CON_VIA" = "si" ] && exit 0
+  # Y la dirección: Codex manda la llave a la que quedó escrita, así que tiene que ser la guardada con
+  # ella. Si no se puede saber cuál es, no se toca.
+  URL_ESCRITA=""
+  if [ -f "$CONFIG" ]; then
+    URL_ESCRITA=$(awk -v re="$RE_SECCION" '
+      $0 ~ re { dentro = 1; next }
+      /^[[:space:]]*\[/ { dentro = 0 }
+      dentro && /^[[:space:]]*["\047]?url["\047]?[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*["\047]/, ""); sub(/["\047].*$/, ""); print; exit }
+    ' "$CONFIG" 2>/dev/null || true)
+  fi
+  URL_SUYA=$(ob_destino_de_llave "$ARCHIVO" 2>/dev/null || true)
+  if [ "$DESEADO" = "$ACTUAL" ] && [ "$CON_VIA" = "si" ]; then
+    [ -n "$URL_SUYA" ] && [ "$URL_ESCRITA" != "$URL_SUYA/api/mcp" ] || exit 0
+  fi
   TOKEN="$DESEADO"
 fi
 
@@ -98,7 +111,10 @@ case "$TOKEN" in
   *[!A-Za-z0-9_-]*) echo "onebrain-codex-config: el token tiene caracteres inválidos" >&2; exit 2 ;;
 esac
 
-URL="${ONE_BRAIN_URL:-https://onebrain.prophet.lat}/api/mcp"
+# Codex manda la llave solo, a la dirección que quede escrita acá: es la guardada con ella.
+command -v ob_destino_de_llave >/dev/null 2>&1 || . "$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)/../scripts/state-dir.sh"
+URL=$(ob_destino_de_llave "${ONE_BRAIN_TOKEN_FILE:-$(ob_state_dir)/token}") || exit 4
+URL="$URL/api/mcp"
 mkdir -p "$(dirname "$CONFIG")" 2>/dev/null || true
 [ -e "$CONFIG" ] || : > "$CONFIG"
 

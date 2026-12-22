@@ -221,11 +221,13 @@ ob_doc_carpeta() {
 # ¿El cerebro responde con este token? Un tools/list contra el endpoint MCP.
 ob_doc_conexion() {
   f=$(ob_doc_token_file)
-  url="${ONE_BRAIN_URL:-https://onebrain.prophet.lat}"
   if [ ! -r "$f" ] || [ ! -s "$f" ]; then
     printf 'conexion|falla|sin token no se puede probar la conexión\n'; return
   fi
   command -v curl >/dev/null 2>&1 || { printf 'conexion|falla|sin curl no se puede probar\n'; return; }
+  url=$(ob_destino_de_llave "$f" 2>/dev/null) || {
+    printf 'conexion|falla|%s\n' "$(ob_destino_de_llave "$f" 2>&1 >/dev/null | sed 's/^one-brain: //; s/|/\//g')"; return
+  }
   tok=$(tr -d ' \t\r\n' < "$f")
   # Se guardan las CABECERAS además del código: sin ellas, un 403 del token inválido y un 403
   # del bloqueo del dominio se ven idénticos, y el diagnóstico mandaba a rotar la llave en los
@@ -233,7 +235,7 @@ ob_doc_conexion() {
   # donde ya estaba trabajando. Pasó el 29-jul-2026.
   hdrs=$(mktemp 2>/dev/null || printf '/tmp/ob-doc-hdrs.%s' "$$")
   # Mismo endpoint que usa `onebrain-token verify`: /api/mcp (no /mcp).
-  code=$(curl -s -o /dev/null -D "$hdrs" -w '%{http_code}' --max-time 12 -X POST "$url/api/mcp" \
+  code=$(ob_curl -s -o /dev/null -D "$hdrs" -w '%{http_code}' --max-time 12 -X POST "$url/api/mcp" \
     -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' \
     -H 'Accept: application/json, text/event-stream' \
     -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' 2>/dev/null)
@@ -242,7 +244,7 @@ ob_doc_conexion() {
   rm -f "$hdrs" 2>/dev/null
   # El bloqueo del dominio se contesta ANTES que el código: es un 403 que no habla del token.
   if [ "$desafiado" = "1" ]; then
-    printf 'conexion|falla|el dominio %s está bloqueado por la protección anti-bots de Vercel, no es tu llave (tu llave está bien, no la cambies). Suele soltarse solo en unos minutos; mientras tanto podés trabajar con ONE_BRAIN_URL=https://one-brain-kappa.vercel.app, y si no cede se apaga a mano en Vercel → proyecto one-brain → Firewall → Attack Challenge Mode\n' "$url"
+    printf 'conexion|falla|el dominio %s está bloqueado por la protección anti-bots de Vercel, no es tu llave (tu llave está bien, no la cambies). Suele soltarse solo en unos minutos; si no cede se apaga a mano en Vercel → proyecto one-brain → Firewall → Attack Challenge Mode\n' "$url"
     return
   fi
   case "$code" in

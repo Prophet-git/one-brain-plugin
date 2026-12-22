@@ -17,12 +17,19 @@ import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { nombresDeEnv, leerEnv, parsearArgsPush, descripcionDeReadme, camposDeDescripcion, repoParaCompartir, skillCmd, tokenFile } from "../scripts/project-lib.mjs";
+import { destinoDeLlave, obFetch } from "../scripts/destino.mjs";
 import { preguntar, esSi } from "../scripts/tty.mjs";
 
-const URL_BASE = process.env.ONE_BRAIN_URL || "https://onebrain.prophet.lat";
 const ENV_CANDIDATOS = [".env.local", ".env", ".env.production.local"];
 
 function salir(msg, codigo = 1) { console.error(msg); process.exit(codigo); }
+
+/** A dónde va la llave (destino.mjs): si esta sesión apunta a otro lado, no se manda. */
+function urlBase() {
+  const d = destinoDeLlave({ archivo: tokenFile() });
+  if (d.motivo) salir(`one-brain: ${d.motivo}`);
+  return d.url;
+}
 
 function token() {
   const f = tokenFile();
@@ -74,6 +81,8 @@ if (!opts.proyecto) {
     "                                 [--descripcion \"qué hace\"] [--prod <url>] [--roadmap-file <archivo>]\n" +
     "                                 [--igual-crear]");
 }
+// Si la llave no puede salir a esta dirección, se dice antes de preguntar nada.
+const base = urlBase();
 const proyecto = opts.proyecto;
 const dir = resolve(opts.dir || process.cwd());
 const excluidas = new Set(opts.excluir);
@@ -157,7 +166,7 @@ if (!confirmarEnTerminal("\n  ¿Subo esto al cerebro?")) {
   salir("\n  Cancelado. No se subió nada.\n", 0);
 }
 
-const res = await fetch(`${URL_BASE}/api/project`, {
+const res = await obFetch(`${base}/api/project`, {
   method: "POST",
   headers: { authorization: `Bearer ${token()}`, "content-type": "application/json" },
   body: JSON.stringify({

@@ -71,13 +71,14 @@ ob_llave_persona() {
   case "$OB_LLAVE" in *[!A-Za-z0-9_-]*) OB_LLAVE=; return 1 ;; esac
 }
 
-# ob_url_servidor: imprime la base de One Brain. ONEBRAIN_URL, ONE_BRAIN_URL, el servidor de la llave
-# (~/.config/one-brain/servidor) y, si no hay nada, producción (como capture-lib.sh).
-ob_url_servidor() {
-  _obu="${ONEBRAIN_URL:-${ONE_BRAIN_URL:-}}"
-  if [ -z "$_obu" ] && [ -f "$HOME/.config/one-brain/servidor" ]; then
-    _obu=$(head -n 1 "$HOME/.config/one-brain/servidor" | tr -d '[:space:]')
-    case "$_obu" in http://*|https://*) ;; *) _obu= ;; esac
-  fi
-  printf '%s' "${_obu:-https://onebrain.prophet.lat}"
+# La regla de a dónde va una llave vive en core/scripts/state-dir.sh (DIR la pone quien carga esto).
+[ -r "${DIR:-.}/../core/scripts/state-dir.sh" ] && . "${DIR:-.}/../core/scripts/state-dir.sh"
+
+# ob_url_de_llave: a dónde va la llave que se va a usar, o nada (y sale con 1). Una leída de un archivo va
+# sólo al servidor guardado con ella (~/.config/one-brain/servidor) o a producción, diga lo que diga
+# ONEBRAIN_URL. Con la llave en la variable, ONEBRAIN_URL u ONE_BRAIN_URL valen si son ese servidor,
+# producción o localhost.
+ob_url_de_llave() {
+  if [ -n "${ONEBRAIN_AGENTE_TOKEN:-}" ]; then ob_destino_de_llave - "${ONEBRAIN_URL:-${ONE_BRAIN_URL:-}}" 2>/dev/null
+  else ob_servidor_guardado "$HOME/.config/one-brain/token" 2>/dev/null; fi
 }

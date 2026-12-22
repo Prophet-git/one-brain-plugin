@@ -449,6 +449,7 @@ assert_eq "arranque: no toca el marker fresco" 1 \
 # falsamente que guardar funciona (sin token, onebrain-save solo encola, nunca guarda de verdad).
 TMPTOK=$(mktemp -d); mkdir -p "$TMPTOK/.config/one-brain"
 printf 'ob_token_fake_de_test' > "$TMPTOK/.config/one-brain/token"
+printf 'http://127.0.0.1:9\n' > "$TMPTOK/.config/one-brain/servidor"
 OUTBIN=$(run_start "any" "$TMPTOK")
 printf '%s' "$OUTBIN" | grep -q 'onebrain-save'; assert_eq "CON token: session-start inyecta el path de onebrain-save" 0 "$?"
 
@@ -733,6 +734,7 @@ assert_eq "doctor: sin registro reporta la del directorio" 0 "$?"
 # el ejecutable existe y nunca imprime el token en claro
 DOC="$ROOT/core/bin/onebrain-doctor"
 [ -x "$DOC" ]; assert_eq "onebrain-doctor existe y es ejecutable" 0 "$?"
+printf 'http://127.0.0.1:9\n' > "$DOC_HOME/.config/one-brain/servidor"
 SALIDA=$(env HOME="$DOC_HOME" ONE_BRAIN_TOKEN_FILE="$DOC_HOME/.config/one-brain/token" ONE_BRAIN_URL="http://127.0.0.1:9" "$DOC" 2>&1)
 printf '%s' "$SALIDA" | grep -q 'ob_una_clave_larga'; assert_eq "doctor NUNCA imprime el token" 1 "$?"
 printf '%s' "$SALIDA" | grep -q 'token'; assert_eq "doctor reporta el chequeo de token" 0 "$?"
@@ -1081,6 +1083,7 @@ TMPQ=$(mktemp -d)
 mkdir -p "$TMPQ/.config/one-brain/queue"
 printf '{"type":"avance","title":"T","content_md":"C"}' > "$TMPQ/.config/one-brain/queue/queued-block"
 printf 'ob_token_fake_de_test' > "$TMPQ/.config/one-brain/token"
+printf 'http://127.0.0.1:9\n' > "$TMPQ/.config/one-brain/servidor"
 printf '{"session_id":"blk1","source":"startup"}' \
   | HOME="$TMPQ" PATH="$FAKEBIN:$PATH" ONE_BRAIN_URL="http://127.0.0.1:9" sh "$ROOT/scripts/session-start.sh" >/dev/null 2>&1
 : > "$MARCAS/arranque-volvio"
@@ -1160,6 +1163,7 @@ mcp_falso() {
 mcp_falso '{"entry_id":"entry-nuevo-1","linked_entities":[],"warning":"supersedes: no se encontró una decisión con ese id en este cerebro; nada fue reemplazado."}'
 H_W=$(mktemp -d); mkdir -p "$H_W/.config/one-brain"
 printf 'ob_token_fake_de_test' > "$H_W/.config/one-brain/token"
+printf '%s\n' "$MCP_URL" > "$H_W/.config/one-brain/servidor"   # la llave va sólo a su servidor guardado
 ERR_W=$(env HOME="$H_W" ONE_BRAIN_URL="$MCP_URL" "$SAVEBIN" --type decision --title "Tit" --content "C" --supersedes "$SUP_UUID" 2>&1 >/dev/null)
 printf '%s' "$ERR_W" | grep -q 'nada fue reemplazado'
 assert_eq "el warning del server (no invalidó nada) se muestra, no se traga" 0 "$?"
@@ -1172,6 +1176,7 @@ kill "$MCP_PID" 2>/dev/null
 # Y el camino normal (200 sin warning) sigue mudo en stderr y con exit 0: el aviso nuevo no
 # puede empezar a hablar en cada guardado.
 mcp_falso '{"entry_id":"entry-limpio-2","linked_entities":[]}'
+printf '%s\n' "$MCP_URL" > "$H_W/.config/one-brain/servidor"
 ERR_OK=$(env HOME="$H_W" ONE_BRAIN_URL="$MCP_URL" "$SAVEBIN" --type avance --title "Tit" --content "C" 2>&1 >/dev/null)
 assert_eq "guardado normal => exit 0" 0 "$?"
 assert_eq "guardado normal => stderr vacío" "" "$ERR_OK"
@@ -1259,9 +1264,9 @@ assert_eq "la síntesis se consulta con ?peek=1 (no reclama ni trae el material)
 # Llamarlos y descartar el resultado después (como se hacía) le bloquea el día al equipo entero
 # y come avisos en silencio. El gate tiene que estar en la MISMA línea del curl.
 SS="$SS_SRC"
-grep -q 'ob_feat_on daily-synthesis && curl .*api/synthesis' "$SS"
+grep -q 'ob_feat_on daily-synthesis && ob_curl .*api/synthesis' "$SS"
 assert_eq "el curl a /api/synthesis va detrás de ob_feat_on" 0 "$?"
-grep -q 'ob_feat_on menciones && curl .*api/mentions' "$SS"
+grep -q 'ob_feat_on menciones && ob_curl .*api/mentions' "$SS"
 assert_eq "el curl a /api/mentions va detrás de ob_feat_on" 0 "$?"
 
 SAVE_BIN="$ROOT/core/bin/onebrain-save"
@@ -1348,6 +1353,7 @@ run_start_con_brief() { # <archivo-con-el-json> -> imprime la salida REAL del ho
   _fb=$(mktemp -d); fake_curl_brief "$_fb/curl" "$1"
   _hb=$(mktemp -d); mkdir -p "$_hb/.config/one-brain"
   printf 'ob_token_fake_de_test' > "$_hb/.config/one-brain/token"
+  printf 'http://127.0.0.1:9\n' > "$_hb/.config/one-brain/servidor"
   # apaga el aviso de reuniones (1×/día, independiente de todo esto) para no ensuciar la salida
   printf '{"reuniones":false}' > "$_hb/.config/one-brain/features.json"
   printf '{"session_id":"t13","source":"startup"}' \
@@ -1478,6 +1484,7 @@ FAKEALL
 chmod +x "$FBB/curl"
 HBB=$(mktemp -d); mkdir -p "$HBB/.config/one-brain/pending"
 printf 'ob_token_fake_de_test' > "$HBB/.config/one-brain/token"
+printf 'http://127.0.0.1:9\n' > "$HBB/.config/one-brain/servidor"
 TRVIEJA="$HBB/vieja.jsonl"; : > "$TRVIEJA"; touch -t 202001010000 "$TRVIEJA"
 printf 'transcript=%s\ncwd=/proj\nreason=edits\n' "$TRVIEJA" > "$HBB/.config/one-brain/pending/pending-anterior"
 # El aviso de arranque lleva la ruta ABSOLUTA del canal de guardado, así que el lugar que le queda
@@ -1529,6 +1536,7 @@ printf '{"brief":"brief corto sin recortes"}' > "$JSON_DIR/corto.json"
 FBT=$(mktemp -d); fake_curl_brief "$FBT/curl" "$JSON_DIR/corto.json"
 HBT=$(mktemp -d); mkdir -p "$HBT/.config/one-brain"
 printf 'ob_token_fake_de_test' > "$HBT/.config/one-brain/token"
+printf 'http://127.0.0.1:9\n' > "$HBT/.config/one-brain/servidor"
 printf '{"reuniones":false}' > "$HBT/.config/one-brain/features.json"
 OUT_TEL=$(printf '{"session_id":"tel-1","source":"startup"}' \
   | HOME="$HBT" PATH="$FBT:$PATH" ONE_BRAIN_URL="http://127.0.0.1:9" sh "$ROOT/scripts/session-start.sh" 2>/dev/null)
@@ -1549,6 +1557,7 @@ assert_eq "telemetría e2e: NO ensucia el contexto que consume el modelo" 1 "$?"
 FBG=$(mktemp -d); fake_curl_brief "$FBG/curl" "$JSON_DIR/gigante.json"
 HBG=$(mktemp -d); mkdir -p "$HBG/.config/one-brain"
 printf 'ob_token_fake_de_test' > "$HBG/.config/one-brain/token"
+printf 'http://127.0.0.1:9\n' > "$HBG/.config/one-brain/servidor"
 printf '{"reuniones":false}' > "$HBG/.config/one-brain/features.json"
 printf '{"session_id":"tel-2","source":"startup"}' \
   | HOME="$HBG" PATH="$FBG:$PATH" ONE_BRAIN_URL="http://127.0.0.1:9" sh "$ROOT/scripts/session-start.sh" >/dev/null 2>&1
@@ -1749,25 +1758,20 @@ case "$SALIDA" in
 esac
 rm -rf "$TMPHOME" "$TMPHOME2"
 
-# --- coherencia del dominio: .mcp.json y los scripts tienen que apuntar al MISMO lado ---
-# El 28-jul-2026 la conexion del MCP estaba escrita fija mientras los scripts leian
-# ONE_BRAIN_URL. Un cliente que seteara esa variable movia todo MENOS el MCP, o sea las tools:
-# quedaba hablando con dos dominios a la vez sin ninguna senal. Ahora los dos usan la misma
-# variable con el mismo default, y esto lo custodia.
+# --- coherencia del dominio: .mcp.json y la función que dice a dónde va una llave ---
+# El conector se abre contra la url de .mcp.json y todo lo demás pregunta a ob_destino_de_llave: si los
+# dos no tienen la misma producción, el conector se queda sin llave (headers.sh la entrega sólo si coinciden).
 DEFAULT_MCP=$(sed -n 's|.*"url": "\${ONE_BRAIN_URL:-\([^}]*\)}/api/mcp".*|\1|p' "$ROOT/.mcp.json")
 case "$DEFAULT_MCP" in
   https://*) PASS=$((PASS+1)) ;;
   *) FAIL=$((FAIL+1)); printf 'FAIL: .mcp.json no usa ${ONE_BRAIN_URL:-...} en la url (leido=%s)\n' "$DEFAULT_MCP" ;;
 esac
-for f in core/scripts/session-start-lib.sh core/scripts/capture-lib.sh core/scripts/doctor-lib.sh core/bin/onebrain-token core/bin/onebrain-constitution; do
-  D=$(sed -n 's|.*ONE_BRAIN_URL:-\([^}]*\)}.*|\1|p' "$ROOT/$f" | head -1)
-  assert_eq "$f usa el mismo dominio por default que .mcp.json" "$DEFAULT_MCP" "$D"
+D=$(sed -n 's|^OB_PRODUCCION=||p' "$ROOT/core/scripts/state-dir.sh")
+assert_eq "state-dir.sh usa la misma producción que .mcp.json" "$DEFAULT_MCP" "$D"
+for f in core/scripts/destino.mjs core/bin/ob; do
+  D=$(sed -n 's|^const PRODUCCION = "\([^"]*\)";|\1|p' "$ROOT/$f")
+  assert_eq "$f usa la misma producción que .mcp.json" "$DEFAULT_MCP" "$D"
 done
-# onebrain-save es `ob guardar` (fase 1 del CLI): el dominio por defecto vive en ob, que lee la
-# misma ONE_BRAIN_URL.
-D=$(sed -n 's|^const URL_POR_DEFECTO = "\([^"]*\)";|\1|p' "$ROOT/core/bin/ob")
-assert_eq "core/bin/ob usa el mismo dominio por default que .mcp.json" "$DEFAULT_MCP" "$D"
-grep -q 'env.ONE_BRAIN_URL' "$ROOT/core/bin/ob"; assert_eq "core/bin/ob lee ONE_BRAIN_URL" 0 "$?"
 
 # --- doctor: un 403 de challenge NO es un token vencido -------------------------------------
 # El 29-jul-2026 la defensa automática de Vercel bloqueó el dominio propio y TODO devolvió 403.
@@ -1786,7 +1790,7 @@ esac; done
 printf '403'
 FAKECH
 chmod +x "$FCH/curl"
-SAL_CH=$(env HOME="$DOC_CH" PATH="$FCH:$PATH" sh -c '. '"$ROOT"'/core/scripts/capture-lib.sh; . '"$ROOT"'/core/scripts/doctor-lib.sh; ob_doc_conexion')
+SAL_CH=$(env HOME="$DOC_CH" PATH="$FCH:$PATH" sh -c '. '"$ROOT"'/core/scripts/capture-lib.sh; . '"$ROOT"'/core/scripts/doctor-lib.sh; ob_doc_conexion' "$ROOT/core/scripts/capture-lib.sh")
 printf '%s' "$SAL_CH" | grep -qi 'token'
 assert_eq "challenge: NO dice que el token esté mal" 1 "$?"
 printf '%s' "$SAL_CH" | grep -qi 'bloque\|challenge\|defensa\|protec'

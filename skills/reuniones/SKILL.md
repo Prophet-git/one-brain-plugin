@@ -15,15 +15,15 @@ preguntas literales) + un resumen legible (lo que se ve en el panel) + un destil
 
 ## Qué necesitás
 - El MCP oficial de Granola conectado (`granola` en `.mcp.json`). Si no responde, avisá y cortá.
-- El token de One Brain en `~/.config/one-brain/token` (lo usa el POST/GET). Sin token, avisá
+- La llave de One Brain de esta sesión (`onebrain-token check` dice si está). Va siempre adentro del comando, como abajo: nunca la muestres. Sin llave, avisá
   al usuario que corra `/one-brain:connect <token>` y cortá.
-- La URL del cerebro: `${ONE_BRAIN_URL:-https://onebrain.prophet.lat}`.
+- La URL del cerebro, siempre la que dice `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-token" servidor`. Si ese comando sale con error, cortá acá y mostrale el motivo al usuario: la llave no se manda a otra dirección.
 
 ## Qué hacés
 0. **Chequeá el feature.** Corré en Bash: `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-feature" reuniones`. Si sale con exit 1
    (el usuario desactivó "Sincronizar reuniones"), NO hagas nada: terminá en silencio.
 1. **Ventana.** Pedí al cerebro las reuniones que YA están, para no re-bajar:
-   `curl -s -H "Authorization: Bearer $(cat ~/.config/one-brain/token)" "$ONE_BRAIN_URL/api/meetings?source=granola"`
+   `U=$("${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-token" servidor) && curl -q -s -H "Authorization: Bearer $(cat "$("${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-token" archivo)")" "$U/api/meetings?source=granola"`
    → te da `{ meetings: [{ external_id, title, meeting_date }] }`. Guardá ese set de `external_id`.
    Si el set está vacío (primer sync), la ventana es **los últimos 14 días**; si no, alcanza con
    traer lo reciente y filtrar por los `external_id` que faltan.
@@ -38,8 +38,8 @@ preguntas literales) + un resumen legible (lo que se ve en el panel) + un destil
    c. Metela al cerebro con el token del miembro, incluyendo `transcript_md` (crudo) y `summary_md`
       (el resumen). **Tip:** el crudo es largo y tiene comillas/saltos — armá el body JSON con un
       archivo temporal y mandalo con `--data-binary @archivo`, NO con `-d '...'` inline (rompe el shell):
-      `curl -s -X POST -H "Authorization: Bearer $(cat ~/.config/one-brain/token)" -H "Content-Type: application/json" \`
-      `  --data-binary @/tmp/meeting.json  "$ONE_BRAIN_URL/api/meetings"`
+      `U=$("${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-token" servidor) && curl -q -s -X POST -H "Authorization: Bearer $(cat "$("${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-token" archivo)")" -H "Content-Type: application/json" \`
+      `  --data-binary @/tmp/meeting.json  "$U/api/meetings"`
       donde el JSON es `{"source":"granola","external_id":"<id>","title":"<titulo>","meeting_date":"<ISO>","participants":[...],"transcript_md":"<crudo>","summary_md":"<resumen>","entities":[...]}`.
       El endpoint deduplica solo (201 alta / 200 ya existía) y genera el entry 'evento' puntero.
       Pasá en `entities` los clientes/proyectos/personas que reconozcas del título/participantes.

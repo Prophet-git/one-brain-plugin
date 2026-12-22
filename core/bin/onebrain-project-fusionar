@@ -13,11 +13,18 @@ import { readFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { skillCmd, tokenFile } from "../scripts/project-lib.mjs";
+import { destinoDeLlave, obFetch } from "../scripts/destino.mjs";
 import { preguntar, esSi } from "../scripts/tty.mjs";
 
-const URL_BASE = process.env.ONE_BRAIN_URL || "https://onebrain.prophet.lat";
 
 function salir(msg, codigo = 1) { console.error(msg); process.exit(codigo); }
+
+/** A dónde va la llave (destino.mjs): si esta sesión apunta a otro lado, no se manda. */
+function urlBase() {
+  const d = destinoDeLlave({ archivo: tokenFile() });
+  if (d.motivo) salir(`one-brain: ${d.motivo}`);
+  return d.url;
+}
 
 function token() {
   const f = tokenFile();
@@ -44,7 +51,7 @@ const auth = { authorization: `Bearer ${token()}`, "content-type": "application/
 // Se muestra qué hay de cada lado ANTES de preguntar: fusionar al revés deja el proyecto bueno
 // convertido en alias del vacío, y eso no se ve hasta que alguien lo busca y no lo encuentra.
 async function ver(nombre) {
-  const r = await fetch(`${URL_BASE}/api/project?project=${encodeURIComponent(nombre)}`, { headers: auth });
+  const r = await obFetch(`${urlBase()}/api/project?project=${encodeURIComponent(nombre)}`, { headers: auth });
   if (!r.ok) return null;
   return r.json();
 }
@@ -70,7 +77,7 @@ const r = preguntar(`\n  ¿Fusiono "${a.project.name}" dentro de "${b.project.na
 if (r === null) salir("one-brain: hace falta una terminal para confirmar una fusión.");
 if (!esSi(r)) salir("\n  Cancelado. No se tocó nada.\n", 0);
 
-const res = await fetch(`${URL_BASE}/api/project/fusionar`, {
+const res = await obFetch(`${urlBase()}/api/project/fusionar`, {
   method: "POST",
   headers: auth,
   body: JSON.stringify({ desde, hacia }),

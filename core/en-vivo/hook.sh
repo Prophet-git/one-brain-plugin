@@ -80,7 +80,10 @@ url="$ONEBRAIN_URL/api/agente/eventos"
 # una persona el servidor arma su presencia con ese programa ("Bauti con Claude").
 cliente=
 case "${ONEBRAIN_CLIENTE:-}" in ''|*[!a-z0-9-]*) ;; *) cliente="x-onebrain-client: $ONEBRAIN_CLIENTE" ;; esac
-printf '%s' "$cuerpo" | curl -s -o /dev/null --max-time 3 -X POST "$url" \
+# Sin el .curlrc (-q) ni los certificados del entorno, y por http sin proxy: la llave la ve sólo el servidor.
+unset CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE
+case "$ONEBRAIN_URL" in http://*) NO_PROXY='*'; no_proxy='*'; export NO_PROXY no_proxy ;; esac
+printf '%s' "$cuerpo" | curl -q -s -o /dev/null --max-time 3 -X POST "$url" \
   -H @/dev/fd/3 -H "Content-Type: application/json" --data-binary @- 3<<EOF || true
 Authorization: Bearer $ONEBRAIN_AGENTE_TOKEN
 $cliente

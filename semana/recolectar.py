@@ -875,12 +875,27 @@ def preguntar_llave(enviar):
     enviar("/api/semana/bloques", {"bloques": []})
 
 
+def destino_de_llave(archivo):
+    """A dónde va la llave de ese archivo: (dirección, None) o (None, motivo). La regla es la del
+    shell (ob_destino_de_llave en core/scripts/state-dir.sh); acá sólo se la llama."""
+    lib = Path(__file__).resolve().parent.parent / "core" / "scripts" / "state-dir.sh"
+    r = subprocess.run(["sh", "-c", '. "$0" && ob_destino_de_llave "$1"', str(lib), str(archivo)],
+                       capture_output=True, text=True)
+    if r.returncode == 0 and r.stdout:
+        return r.stdout, None
+    return None, (r.stderr.strip().splitlines() or ["no mando tu llave: no pude saber cuál es su servidor"])[-1].replace("one-brain: ", "")
+
+
 def enviar_con_curl(url, token, estado):
     """El POST va por curl, como el resto del plugin (capture-lib.sh): el Python de macOS no
     siempre tiene los certificados que urllib necesita. El token viaja por stdin (--config -), no
     por los argumentos, para que no aparezca en `ps`."""
     if not re.match(r"^[A-Za-z0-9_.\-]+$", token):
         raise ErrorEnvio("token con forma inesperada")
+    # Sin el .curlrc ni los certificados del entorno; por http, sin proxy (como ob_curl).
+    entorno = {k: v for k, v in os.environ.items() if k not in ("CURL_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR", "SSLKEYLOGFILE")}
+    if url.startswith("http://"):
+        entorno.update(NO_PROXY="*", no_proxy="*")
     config = f'header = "Authorization: Bearer {token}"\nheader = "content-type: application/json"\n'
 
     def enviar(ruta, cuerpo):
@@ -889,9 +904,9 @@ def enviar_con_curl(url, token, estado):
             with os.fdopen(fd, "w") as f:
                 json.dump(cuerpo, f)
             r = subprocess.run(
-                ["curl", "-s", "--max-time", "60", "-w", "%{http_code}", "-X", "POST",
+                ["curl", "-q", "-s", "--max-time", "60", "-w", "%{http_code}", "-X", "POST",
                  "--config", "-", "--data-binary", f"@{tmp}", url.rstrip("/") + ruta],
-                input=config, capture_output=True, text=True)
+                input=config, capture_output=True, text=True, env=entorno)
         finally:
             os.unlink(tmp)
         salida = r.stdout
@@ -965,7 +980,6 @@ def main(args):
     if "--seco" in args:
         print(seco(claude / "projects"))
         return 0
-    url = os.environ.get("ONE_BRAIN_URL") or "https://onebrain.prophet.lat"
     cerebro = os.environ.get("ONE_BRAIN_SEMANA_CEREBRO") or None
     por_defecto = os.environ.get("ONE_BRAIN_SEMANA_POR_DEFECTO") or None
     # Las muestras del plan son de la Mac, no de una carpeta: van sólo al cerebro por defecto.
@@ -975,6 +989,10 @@ def main(args):
     token = Path(token_p).read_text().strip() if token_p and Path(token_p).is_file() else ""
     if not token:
         return 0  # sin conectar todavía: nada que subir, y no es un error
+    url, motivo = destino_de_llave(token_p)
+    if not url:
+        print(f"semana: {motivo}")
+        return 0
     estado.mkdir(parents=True, exist_ok=True)
     seguir, por_que = debe_correr(estado, token, forzar="--ahora" in args)
     if not seguir:

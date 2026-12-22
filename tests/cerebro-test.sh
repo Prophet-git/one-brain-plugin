@@ -65,6 +65,8 @@ mkdir -p "$H/.config/one-brain" "$H/.claude"
 printf 'ob_prophet_aaaa1111' > "$H/.config/one-brain/token"
 OTRO="$TMP/otro-cerebro"; mkdir -p "$OTRO"
 printf 'ob_elprofeta_bbbb2222' > "$OTRO/token"
+# Cada llave va sólo al servidor guardado con ella.
+printf '%s\n' "$URL" | tee "$OTRO/servidor" > "$H/.config/one-brain/servidor"
 
 # onebrain-save es `ob guardar` desde la fase 1 del CLI (27-nov-2026): guarda por el MCP
 # (/api/mcp) y valida tipo y título antes de mandar (por eso --type avance y un título de 3 letras o
@@ -83,7 +85,7 @@ assert_eq "onebrain-save usa ONE_BRAIN_TOKEN_FILE" "ob_elprofeta_bbbb2222" "$(to
 
 # --- 2. la cola (ob_try_save) con ONE_BRAIN_TOKEN_FILE ---------------------------------------
 HOME="$H" ONE_BRAIN_URL="$URL" ONE_BRAIN_TOKEN_FILE="$OTRO/token" \
-  sh -c '. "$1/core/scripts/capture-lib.sh"; ob_try_save "{\"type\":\"aprendizaje\"}"' _ "$ROOT" >/dev/null 2>&1
+  sh -c '. "$1/core/scripts/capture-lib.sh"; ob_try_save "{\"type\":\"aprendizaje\"}"' "$ROOT/core/scripts/capture-lib.sh" "$ROOT" >/dev/null 2>&1
 assert_eq "la cola reintenta con ONE_BRAIN_TOKEN_FILE" "ob_elprofeta_bbbb2222" "$(tokens_en /api/entry)"
 : > "$LOG"
 
@@ -140,9 +142,9 @@ CAJON="$H/.config/one-brain/cerebros/elprofeta"
 cerebros_en() { grep " $1 " "$LOG" | awk '{print $4}' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
 
 # --- 7. sin la llave de ese cerebro: se cierra, nunca cae al por defecto ---------------------
-HDR=$(cd "$REPO/sub/hondo" && HOME="$H" sh "$ROOT/scripts/headers.sh" 2>/dev/null)
+HDR=$(cd "$REPO/sub/hondo" && HOME="$H" ONE_BRAIN_URL="$URL" sh "$ROOT/scripts/headers.sh" 2>/dev/null)
 assert_eq ".onebrain sin llave: el MCP no manda token" "{}" "$HDR"
-HDR=$(cd "$REPO/sub" && HOME="$H" ONE_BRAIN_TOKEN=ob_prophet_aaaa1111 sh "$ROOT/scripts/headers.sh" 2>/dev/null)
+HDR=$(cd "$REPO/sub" && HOME="$H" ONE_BRAIN_URL="$URL" ONE_BRAIN_TOKEN=ob_prophet_aaaa1111 sh "$ROOT/scripts/headers.sh" 2>/dev/null)
 assert_eq ".onebrain sin llave: ONE_BRAIN_TOKEN de otro cerebro tampoco" "{}" "$HDR"
 assert_eq ".onebrain sin llave: el cajón no hereda el token de la Mac" "no" "$([ -e "$CAJON/token" ] && echo si || echo no)"
 (cd "$REPO/sub" && HOME="$H" ONE_BRAIN_URL="$URL" sh "$ROOT/core/bin/onebrain-save" --type avance --title "título" --content "c" --entities "x" >/dev/null 2>&1)
@@ -163,7 +165,7 @@ assert_eq "conectar: permisos 600" "600" "$(stat -c '%a' "$CAJON/token" 2>/dev/n
 assert_eq "token set: en una carpeta de elprofeta no acepta un token de otro cerebro" "ob_elprofeta_bbbb2222" "$(cat "$CAJON/token" 2>/dev/null)"
 
 # --- 9. con la llave: todo sale con elprofeta, desde cualquier subcarpeta ---------------------
-HDR=$(cd "$REPO/sub/hondo" && HOME="$H" sh "$ROOT/scripts/headers.sh" 2>/dev/null)
+HDR=$(cd "$REPO/sub/hondo" && HOME="$H" ONE_BRAIN_URL="$URL" sh "$ROOT/scripts/headers.sh" 2>/dev/null)
 assert_eq ".onebrain: el MCP manda la llave de elprofeta y el cerebro" \
   '{"Authorization":"Bearer ob_elprofeta_bbbb2222","x-onebrain-client":"claude-code","x-onebrain-cerebro":"elprofeta"}' "$HDR"
 (cd "$REPO/sub" && HOME="$H" ONE_BRAIN_URL="$URL" sh "$ROOT/core/bin/onebrain-save" --type avance --title "título" --content "c" --entities "x" >/dev/null 2>&1)
@@ -230,12 +232,12 @@ assert_eq "Semana de elprofeta: cache propio" "si" "$([ -f "$TMP/semana-13/cereb
 # --- 14. el MCP corre en la carpeta del plugin: la carpeta de la sesión sale de otro lado ------
 # (a) lo que anotó el arranque para ESTE id de sesión
 HOME="$H" sh -c '. "$1/core/scripts/state-dir.sh"; ob_anotar_sesion ses-123 "$2"' _ "$ROOT" "$REPO/sub"
-HDR=$(cd "$ROOT" && HOME="$H" CLAUDE_CODE_SESSION_ID=ses-123 sh "$ROOT/scripts/headers.sh" 2>/dev/null)
+HDR=$(cd "$ROOT" && HOME="$H" ONE_BRAIN_URL="$URL" CLAUDE_CODE_SESSION_ID=ses-123 sh "$ROOT/scripts/headers.sh" 2>/dev/null)
 assert_eq "MCP en la carpeta del plugin: usa la carpeta que anotó el arranque" "1" "$(printf '%s' "$HDR" | grep -c ob_elprofeta_bbbb2222)"
 # (b) sin registro: la carpeta del proceso de Claude Code
 (cd "$REPO/sub" && exec sleep 30) & DUENO=$!
 sleep 0.2
-HDR=$(cd "$ROOT" && HOME="$H" CLAUDE_CODE_SESSION_ID=ses-sin-registro CLAUDE_PID=$DUENO sh "$ROOT/scripts/headers.sh" 2>/dev/null)
+HDR=$(cd "$ROOT" && HOME="$H" ONE_BRAIN_URL="$URL" CLAUDE_CODE_SESSION_ID=ses-sin-registro CLAUDE_PID=$DUENO sh "$ROOT/scripts/headers.sh" 2>/dev/null)
 kill "$DUENO" 2>/dev/null
 assert_eq "MCP en la carpeta del plugin: usa la carpeta del proceso de Claude Code" "1" "$(printf '%s' "$HDR" | grep -c ob_elprofeta_bbbb2222)"
 # (c) un id de sesión con caracteres raros no se usa como ruta

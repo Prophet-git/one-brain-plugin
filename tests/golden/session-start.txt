@@ -1,6 +1,6 @@
 One Brain · Team: test
 
-One Brain: el día 2026-07-30 quedó sin sintetizar. Si el usuario quiere que la hagas, traé el material con: curl -s -H "Authorization: Bearer $(cat "<HOME>/.config/one-brain/token")" <URL>/api/synthesis
+One Brain: el día 2026-07-30 quedó sin sintetizar. Si el usuario quiere que la hagas, traé el material con: curl -q -s -H "Authorization: Bearer $(cat "<HOME>/.config/one-brain/token")" <URL>/api/synthesis
 
 Puede que tengas reuniones nuevas de Granola sin sincronizar al cerebro. Si querés, activá la skill reuniones: trae las nuevas, las guarda y te ofrece destilar decisiones/avances.
 

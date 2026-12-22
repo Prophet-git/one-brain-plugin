@@ -28,6 +28,9 @@ tarea="${ONEBRAIN_TAREA:-}"
 if [ -z "$tarea" ] && [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -f "$CLAUDE_PROJECT_DIR/.onebrain-tarea" ]; then
   tarea=$(head -n 1 "$CLAUDE_PROJECT_DIR/.onebrain-tarea" | tr -d '[:space:]')
 fi
+# Sin el .curlrc (-q) ni los certificados del entorno, y por http sin proxy: la llave la ve sólo el servidor.
+unset CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE
+case "$ONEBRAIN_URL" in http://*) NO_PROXY='*'; no_proxy='*'; export NO_PROXY no_proxy ;; esac
 ONEBRAIN_TAREA="$tarea" python3 -I -c '
 import json, os, re, subprocess, sys, time
 def nada():
@@ -62,7 +65,7 @@ team = os.environ.get("ONEBRAIN_TEAM") or ""
 llave = os.environ["ONEBRAIN_AGENTE_TOKEN"]
 
 def pedir(metodo, ruta, cuerpo=None, extra=()):
-    args = ["curl", "-s", "--max-time", "10", "-X", metodo, "-w", "\n%{http_code}", base + ruta,
+    args = ["curl", "-q", "-s", "--max-time", "10", "-X", metodo, "-w", "\n%{http_code}", base + ruta,
             "-H", "Authorization: Bearer " + llave, "-H", "Content-Type: application/json", *extra]
     if cuerpo is not None:
         args += ["--data-binary", "@-"]

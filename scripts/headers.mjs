@@ -20,6 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PRODUCCION, destinoDeLlave } from "../core/scripts/destino.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 // Con barras normales: en Git Bash `dirname` no corta en "\\" y headers.sh no encontraría su core/.
@@ -85,10 +86,20 @@ function sinShell() {
       : crudo.toString("utf8");
     token = limpiar(texto);
   } catch {}
+  const deVariable = !token;
   if (!token && process.env.ONE_BRAIN_TOKEN) token = limpiar(process.env.ONE_BRAIN_TOKEN);
   if (token && !/^[A-Za-z0-9_-]+$/.test(token)) {
     process.stderr.write("one-brain: el token tiene caracteres inválidos después de limpiarlo (¿archivo corrupto o mal codificado?). Corré /one-brain:connect <token>.\n");
     token = "";
+  }
+  if (token) {
+    // Como en headers.sh: la dirección a la que va esta conexión, y además ONE_BRAIN_URL.
+    const pedida = (process.env.CLAUDE_CODE_MCP_SERVER_URL || process.env.ONE_BRAIN_URL || PRODUCCION).replace(/\/api\/mcp$/, "");
+    const d = [pedida, process.env.ONE_BRAIN_URL].map((p) => destinoDeLlave({ archivo: deVariable ? join(raiz, "token") : archivo, deVariable, pedida: p })).find((x) => x.motivo);
+    if (d) {
+      process.stderr.write(`one-brain: ${d.motivo}\n`);
+      return "{}";
+    }
   }
   if (!token) {
     process.stderr.write("one-brain: sin token. Corré /one-brain:connect <token>.\n");

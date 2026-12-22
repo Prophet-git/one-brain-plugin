@@ -18,7 +18,7 @@ Reportás si esta máquina está conectada a One Brain y, si algo falla, el pró
    - "conexión OK" → el conector responde.
    - "falló (<código>)" → el token existe pero el server lo rechaza o no responde (ej. 401 = token inválido/revocado, 000 = sin red).
 
-3. **URL de destino.** Es `https://onebrain.prophet.lat` por default, o el valor de `ONE_BRAIN_URL` si está seteada. Reportá a cuál apunta.
+3. **URL de destino.** La dice `"${CLAUDE_PLUGIN_ROOT}/comandos/onebrain-token" servidor`: el servidor guardado con la llave o, si no hay, `https://onebrain.prophet.lat`. Si sale con error, `ONE_BRAIN_URL` pide otra dirección y no se manda nada: reportá el motivo tal cual.
 
 ## Reporte (claro y corto)
 

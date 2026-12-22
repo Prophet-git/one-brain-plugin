@@ -94,8 +94,8 @@ ob_append_clipped() { ob_clip_block "$1" "$2" "$3" "${4:-}"; ob_append "$OB_BLOC
 # El comando exacto que trae las menciones enteras. Una sola definición: la usan el puntero del
 # bloque y el de cada mención, y si se separan, uno de los dos queda mandando a una URL vieja.
 ob_ptr_menciones() {
-  printf 'traelas enteras con: curl -s -H "Authorization: Bearer $(cat %s/token)" %s/api/mentions' \
-    "$(ob_state_dir)" "${ONE_BRAIN_URL:-https://onebrain.prophet.lat}"
+  printf 'traelas enteras con: curl -q -s -H "Authorization: Bearer $(cat %s)" %s/api/mentions' \
+    "$(ob_token_file)" "${URL:-$OB_PRODUCCION}"
 }
 
 # Recorta CADA mención por separado en vez del bloque entero.
@@ -207,11 +207,11 @@ ob_repo_normalizado() {
 # del arranque: el segundo usa lo que sobró del primero y, si no sobró nada, no sale.
 ob_pedir_resume() {
   if [ -z "$4" ]; then
-    curl -s --max-time 8 -H "Authorization: Bearer $2" "$1/api/resume" > "$3/resume" 2>/dev/null
+    ob_curl -s --max-time 8 -H "Authorization: Bearer $2" "$1/api/resume" > "$3/resume" 2>/dev/null
     return 0
   fi
   _obdesde=$(date +%s)
-  curl -s --max-time 8 -H "Authorization: Bearer $2" "$1/api/resume?repos=1" > "$3/resume" 2>/dev/null
+  ob_curl -s --max-time 8 -H "Authorization: Bearer $2" "$1/api/resume?repos=1" > "$3/resume" 2>/dev/null
   _obrn=$(ob_repo_normalizado "$4")
   [ -n "$_obrn" ] || return 0
   _obrt=$(ob_json_field repos "$(cat "$3/resume" 2>/dev/null)" | tr ' ' '\n' | grep -Fx -e "$_obrn" | head -n1)
@@ -219,7 +219,7 @@ ob_pedir_resume() {
   # 7 y no 8: `date` cuenta segundos enteros, así que lo gastado puede ser hasta uno más.
   _obsobra=$((7 - $(date +%s) + _obdesde))
   [ "$_obsobra" -gt 0 ] || return 0
-  curl -s --max-time "$_obsobra" -G --data-urlencode "repo=$_obrt" -H "Authorization: Bearer $2" "$1/api/resume" > "$3/resume.repo" 2>/dev/null
+  ob_curl -s --max-time "$_obsobra" -G --data-urlencode "repo=$_obrt" -H "Authorization: Bearer $2" "$1/api/resume" > "$3/resume.repo" 2>/dev/null
   [ -n "$(ob_json_field resume "$(cat "$3/resume.repo" 2>/dev/null)")" ] && mv -f "$3/resume.repo" "$3/resume"
   return 0
 }
@@ -266,10 +266,13 @@ ob_session_start() {
   ob_heredar_token 2>/dev/null
 
   TOKEN_FILE=$(ob_token_file)
-  URL="${ONE_BRAIN_URL:-https://onebrain.prophet.lat}"
+  URL=""
   BRIEF=""; SYN=""; HELLO=""; RESUME=""; MENTIONS=""; ARRANQUE=""; MATERIAL=""; REVISION=""; SAVEBIN=""; TOKENWARN=""; NOTOKEN=""; HAS_TOKEN=0
   SKILLSMSG=""
-  if [ -r "$TOKEN_FILE" ] && [ -s "$TOKEN_FILE" ]; then
+  if [ -r "$TOKEN_FILE" ] && [ -s "$TOKEN_FILE" ] && ! URL=$(ob_destino_de_llave "$TOKEN_FILE" 2>/dev/null); then
+    # Hay llave, pero esta sesión apunta a otro lado: no sale nada de la compu y se dice por qué.
+    NOTOKEN="One Brain ⚠️ $(ob_destino_de_llave "$TOKEN_FILE" 2>&1 >/dev/null) Decíselo al usuario antes de seguir: en esta sesión no se lee ni se guarda nada en One Brain, y el servidor lo cambia sólo la persona, en su terminal."
+  elif [ -r "$TOKEN_FILE" ] && [ -s "$TOKEN_FILE" ]; then
     HAS_TOKEN=1
     TOKEN=$(tr -d ' \t\r\n' < "$TOKEN_FILE")
     # Recordatorio del canal de guardado a prueba de "deferred": SOLO en instalaciones YA
@@ -304,11 +307,11 @@ ob_session_start() {
     # DESPUÉS del wait — ver Task 8 (fail-loud de token vencido).
     # x-client: qué programa es esta máquina (claude | codex). Lo pone el adaptador; el server lo
     # usa para saber desde dónde entra cada cliente sin tener que adivinarlo por el user-agent.
-    curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" -H "x-plugin-version: $PLUGIN_VERSION" -H "x-hook-ok: $HOOK_OK" -H "x-client: $OB_CLIENT" -w '\n%{http_code}' "$URL/api/context"   > "$OB_TMP/context.raw"   2>/dev/null &
+    ob_curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" -H "x-plugin-version: $PLUGIN_VERSION" -H "x-hook-ok: $HOOK_OK" -H "x-client: $OB_CLIENT" -w '\n%{http_code}' "$URL/api/context"   > "$OB_TMP/context.raw"   2>/dev/null &
     # ?peek=1: sólo pregunta si hay día sin sintetizar. Sin peek, este GET TOMA el candado del
     # día y se trae ~24 KB de material — se hacía en cada arranque, casi nunca se usaba, y ese
     # peso era lo que hacía que Claude Code truncara todo el contexto de arranque.
-    ob_feat_on daily-synthesis && curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/synthesis?peek=1" > "$OB_TMP/synthesis" 2>/dev/null &
+    ob_feat_on daily-synthesis && ob_curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/synthesis?peek=1" > "$OB_TMP/synthesis" 2>/dev/null &
     # Continuidad: el handoff más reciente del PROPIO usuario (≤3 días), para retomar donde quedó.
     # Con la ficha del proyecto que vive en el repo de la carpeta, si es uno del team (ob_pedir_resume).
     ob_pedir_resume "$URL" "$TOKEN" "$OB_TMP" "$(ob_repo_remote "$OB_CWD")" &
@@ -318,21 +321,21 @@ ob_session_start() {
     # saca de `mentions` las que ya salen ahí. x-client dice cuál de los agentes de la persona es
     # "este" (lo de su Grok espera a que arranque Grok). Va en el mismo curl: ni un pedido más ni
     # un segundo más de arranque, y con el mismo --max-time que los demás.
-    ob_feat_on menciones && curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" -H "x-client: $OB_CLIENT" "$URL/api/mentions?arranque=1"  > "$OB_TMP/mentions"  2>/dev/null &
+    ob_feat_on menciones && ob_curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" -H "x-client: $OB_CLIENT" "$URL/api/mentions?arranque=1"  > "$OB_TMP/mentions"  2>/dev/null &
     # Material sin amasar que la propia persona subió (string ya formateado, o "" si no hay).
-    ob_feat_on material && curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/material-pendiente" > "$OB_TMP/material" 2>/dev/null &
+    ob_feat_on material && ob_curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/material-pendiente" > "$OB_TMP/material" 2>/dev/null &
     # Pares de memorias que se contradicen y esperan en la tab Review (una línea, o "" si no hay).
     # Lee la foto nocturna, no corre el cruce. Sin efecto: el gate es sólo para no pedir de más.
-    ob_feat_on revision && curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/revision-pendiente" > "$OB_TMP/revision" 2>/dev/null &
+    ob_feat_on revision && ob_curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/revision-pendiente" > "$OB_TMP/revision" 2>/dev/null &
     # Features del usuario (toggles). Silencioso ante fallo → se conserva el features.json anterior.
-    curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/features"  > "$OB_TMP/features"  2>/dev/null &
+    ob_curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/features"  > "$OB_TMP/features"  2>/dev/null &
     # First-run "el cerebro habla primero" (#21): SOLO la primera vez que este usuario conecta.
-    [ "$DO_HELLO" = 1 ] && curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/hello" > "$OB_TMP/hello" 2>/dev/null &
+    [ "$DO_HELLO" = 1 ] && ob_curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/hello" > "$OB_TMP/hello" 2>/dev/null &
     # Biblioteca de skills: qué pidió instalar esta persona y qué puede correr esta computadora.
     # Sólo en Claude Code: Codex comparte este core pero no tiene carpeta de skills, así que
     # pedirle el sync sería trabajo al pedo y un aviso que no puede cumplir.
     [ "${OB_CLIENT:-claude}" = "claude" ] && \
-      curl -s --max-time 8 -X POST -H "Authorization: Bearer $TOKEN" -H "content-type: application/json" \
+      ob_curl -s --max-time 8 -X POST -H "Authorization: Bearer $TOKEN" -H "content-type: application/json" \
         -d "$(ob_perfil_maquina)" "$URL/api/skills/sync" > "$OB_TMP/skills" 2>/dev/null &
 
     wait  # esperar a que TODAS las llamadas en background terminen antes de parsear
@@ -355,7 +358,7 @@ ob_session_start() {
     # De la síntesis sólo viene el día pendiente. El material se pide recién cuando la persona
     # dice que sí — con la orden concreta que va en el aviso de abajo.
     SYN_DAY=$(ob_json_field period_key "$(cat "$OB_TMP/synthesis" 2>/dev/null)")
-    [ -n "$SYN_DAY" ] && SYN="One Brain: el día $SYN_DAY quedó sin sintetizar. Si el usuario quiere que la hagas, traé el material con: curl -s -H \"Authorization: Bearer \$(cat \"$(ob_token_file)\")\" $URL/api/synthesis"
+    [ -n "$SYN_DAY" ] && SYN="One Brain: el día $SYN_DAY quedó sin sintetizar. Si el usuario quiere que la hagas, traé el material con: curl -q -s -H \"Authorization: Bearer \$(cat \"$(ob_token_file)\")\" $URL/api/synthesis"
     RESUME=$(ob_json_field resume "$(cat "$OB_TMP/resume" 2>/dev/null)")
     MENTIONS=$(ob_json_field mentions "$(cat "$OB_TMP/mentions" 2>/dev/null)")
     ARRANQUE=$(ob_json_field arranque "$(cat "$OB_TMP/mentions" 2>/dev/null)")

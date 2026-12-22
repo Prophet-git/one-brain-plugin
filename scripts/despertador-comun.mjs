@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import net from "node:net";
 import { homedir, uptime } from "node:os";
 import { dirname, join } from "node:path";
+import { destinoDeLlave } from "../core/scripts/destino.mjs";
 
 export const CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "one-brain");
 export const DIR = process.env.ONEBRAIN_DESPERTADOR_DIR || join(CONFIG, "despertador");
@@ -38,9 +39,11 @@ export function carpetas() {
   for (const d of [DIR, SESIONES_DIR, ENTRADA, LEIDOS, ABIERTOS]) mkdirSync(d, { recursive: true, mode: 0o700 });
 }
 
-/** El servidor y la llave de esta compu, como los deja el instalador y /one-brain:connect. */
+const archivoLlave = () => process.env.ONE_BRAIN_TOKEN_FILE || join(CONFIG, "token");
+/** El servidor de la llave de esta compu (destino.mjs), o null si esta sesión apunta a otro lado. */
 export function servidor() {
-  const s = (process.env.ONE_BRAIN_URL || leer(join(CONFIG, "servidor")) || "https://onebrain.prophet.lat").trim().replace(/\/+$/, "");
+  const s = destinoDeLlave({ archivo: process.env.ONE_BRAIN_TOKEN ? join(CONFIG, "token") : archivoLlave(), deVariable: !!process.env.ONE_BRAIN_TOKEN }).url;
+  if (!s) return null;
   // La llave sólo viaja cifrada. http sólo a la propia compu (tests, servidor local).
   return s.startsWith("https://") || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(s) ? s : null;
 }
@@ -49,8 +52,7 @@ export const esId = (id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-
 /** La sesión que la persona eligió para que la despierten sin tarea: `claude --name one-brain`. */
 export const NOMBRE_SESION = "one-brain";
 export function llave() {
-  const archivo = process.env.ONE_BRAIN_TOKEN_FILE || join(CONFIG, "token");
-  const t = (process.env.ONE_BRAIN_TOKEN || leer(archivo) || "").replace(/[\s\uFEFF]/g, "").split("\0").join("");
+  const t = (process.env.ONE_BRAIN_TOKEN || leer(archivoLlave()) || "").replace(/[\s\uFEFF]/g, "").split("\0").join("");
   return /^ob_[A-Za-z0-9_-]+$/.test(t) ? t : null;
 }
 

@@ -3,8 +3,7 @@
 #
 # Corre el mismo hook que deja la app de Mac y la línea de ob (core/en-vivo/hook.sh, copia byte a
 # byte de scripts/en-vivo/hook.sh que hace npm run ob:generar). Ese hook no tiene URL por defecto a
-# propósito; acá se resuelve como el resto del plugin: ONEBRAIN_URL, ONE_BRAIN_URL, el servidor de
-# la llave (~/.config/one-brain/servidor) y, si no hay nada, la de producción (capture-lib.sh).
+# propósito; acá la da ob_url_de_llave (tarea-lib.sh): el servidor guardado con la llave o producción.
 #
 # Sin una tarea en la copia (.onebrain-tarea, que escribe core/en-vivo/tarea-auto.sh cuando el agente
 # pasa una tarea a en_curso) el hook sale sin hacer nada. Y si la app o la línea de ob ya lo registraron en settings.json para
@@ -28,12 +27,11 @@ if [ -z "${ONEBRAIN_TAREA:-}" ] && ob_buscar_tarea "${CLAUDE_PROJECT_DIR:-.}"; t
 fi
 # Sin llave de agente, la de la persona (instalador de un comando, 9-dic-2026): el servidor la cuenta
 # como su presencia con Claude Code, la misma que deja brain_tarea por el MCP del plugin.
-# La llave de la persona va sólo al servidor guardado con ella (~/.config/one-brain/servidor) o a
-# producción, nunca al de ONEBRAIN_URL: esa variable la puede poner el settings.json de un repo clonado.
-LLAVE_DE_PERSONA=
+# A dónde va la llave se decide antes de exportarla (tarea-lib.sh).
+URL_DE_LLAVE=$(ob_url_de_llave) || exit 0
 if [ -z "${ONEBRAIN_AGENTE_TOKEN:-}" ]; then
   [ -n "${ONEBRAIN_TAREA:-}" ] || exit 0
-  if ob_llave_agente; then :; elif ob_llave_persona; then LLAVE_DE_PERSONA=1; else exit 0; fi
+  ob_llave_agente || ob_llave_persona || exit 0
   ONEBRAIN_AGENTE_TOKEN=$OB_LLAVE
   export ONEBRAIN_AGENTE_TOKEN
 fi
@@ -57,11 +55,7 @@ marca = ".config/one-brain/en-vivo/hook.sh"
 sys.exit(0 if any(marca in str(x.get("command", "")) for g in h for x in g.get("hooks", [])) else 1)
 ' "$AJUSTES" && exit 0
 fi
-if [ -n "$LLAVE_DE_PERSONA" ]; then
-  ONEBRAIN_URL=$(ONEBRAIN_URL= ONE_BRAIN_URL= ob_url_servidor)
-else
-  ONEBRAIN_URL=$(ob_url_servidor)
-fi
+ONEBRAIN_URL=$URL_DE_LLAVE
 export ONEBRAIN_URL
 printf '%s' "$ENTRADA" | sh "$HOOK" >/dev/null 2>&1 || true
 exit 0

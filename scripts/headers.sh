@@ -74,10 +74,13 @@ if [ -z "$TOKEN_FILE" ]; then
       if [ -z "$TOKEN_FILE" ]; then
         REASON="one-brain: esta carpeta es del team $OB_CARPETA (.onebrain) y esta Mac no tiene su llave. No me conecto a ningún team. Corré /one-brain:cerebro conectar <token>."
       fi
-    else
-      TOKEN_FILE="$BASE/.config/one-brain/token"
     fi
   fi
+fi
+# La regla de a dónde va una llave también vive ahí: sin ella no se entrega ninguna.
+if ! command -v ob_destino_de_llave >/dev/null 2>&1; then
+  _obhd="$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)/../core/scripts/state-dir.sh"
+  if [ -r "$_obhd" ]; then . "$_obhd"; else REASON="one-brain: no mando tu llave: la instalación está incompleta (falta core/scripts/state-dir.sh). Actualizá el plugin."; fi
 fi
 
 # Limpieza compartida para archivo y variable de entorno: espacios/CR/LF/tabs, NUL (aparece
@@ -90,6 +93,7 @@ ob_hdr_clean() {
 }
 
 TOKEN=""
+OB_LLAVE_DE=$TOKEN_FILE
 if [ -n "$TOKEN_FILE" ]; then
   if [ ! -e "$TOKEN_FILE" ]; then
     : # no existe: no es una falla nueva, es "todavía no conectaste" (mensaje final genérico)
@@ -104,6 +108,7 @@ fi
 
 if [ -z "$TOKEN" ] && [ -n "${ONE_BRAIN_TOKEN:-}" ]; then
   TOKEN=$(printf '%s' "$ONE_BRAIN_TOKEN" | ob_hdr_clean)
+  OB_LLAVE_DE=-
   # En una carpeta de otro cerebro, ONE_BRAIN_TOKEN sólo vale si es de ESE cerebro.
   if [ -n "${OB_CARPETA:-}" ]; then
     _obt=${TOKEN#ob_}; [ "${_obt%_*}" = "$OB_CARPETA" ] || TOKEN=""
@@ -119,6 +124,25 @@ case "$TOKEN" in
     TOKEN=""
     ;;
 esac
+
+# A dónde va esta conexión: Claude Code lo dice en CLAUDE_CODE_MCP_SERVER_URL; una versión que no lo
+# diga usa la url de .mcp.json, o sea ONE_BRAIN_URL o producción. La llave se entrega sólo si ésa es la
+# dirección de la llave (state-dir.sh); se mira también ONE_BRAIN_URL, que puede no coincidir.
+if [ -n "$TOKEN" ]; then
+  if ! command -v ob_destino_de_llave >/dev/null 2>&1; then TOKEN=""
+  else
+    OB_PIDE=${CLAUDE_CODE_MCP_SERVER_URL:-${ONE_BRAIN_URL:-$OB_PRODUCCION}}
+    if ! ob_destino_de_llave "$OB_LLAVE_DE" "${OB_PIDE%/api/mcp}" >/dev/null 2>&1; then
+      REASON=$(ob_destino_de_llave "$OB_LLAVE_DE" "${OB_PIDE%/api/mcp}" 2>&1 >/dev/null)
+      [ -n "${ONE_BRAIN_URL:-}" ] || REASON="$REASON El conector va a tu servidor con ONE_BRAIN_URL en el env de tu ~/.claude/settings.json."
+      TOKEN=""
+    elif ! ob_destino_de_llave "$OB_LLAVE_DE" >/dev/null 2>&1; then
+      REASON=$(ob_destino_de_llave "$OB_LLAVE_DE" 2>&1 >/dev/null); TOKEN=""
+    elif OB_CAMINO=$(ob_camino_inseguro "${OB_PIDE%/api/mcp}"); then
+      REASON="one-brain: no mando tu llave: $OB_CAMINO."; TOKEN=""
+    fi
+  fi
+fi
 
 # x-onebrain-client: de qué programa entra lo que se guarda (columna entries.via, ver src/lib/via.ts
 # del server). Lo pone el programa y no el modelo, que no tiene cómo tocar los headers del MCP. Va

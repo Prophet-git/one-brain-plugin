@@ -218,7 +218,7 @@ ob_skills_aplicar() { # <url> <token> <json del sync>
     [ -z "$_obtmp" ] && continue
     if ! ob_skills_ruta_ok "$_obr"; then _obok=0; continue; fi
     mkdir -p "$_obtmp/$(dirname "$_obr")" 2>/dev/null
-    curl -s --max-time 20 -H "Authorization: Bearer $_obtok" \
+    ob_curl -s --max-time 20 -H "Authorization: Bearer $_obtok" \
       "$_oburl/api/skills/archivo?slug=$_obslug&version=$_obver&ruta=$_obr" \
       -o "$_obtmp/$_obr" 2>/dev/null
     _obreal=$(shasum -a 256 "$_obtmp/$_obr" 2>/dev/null | awk '{print $1}')
@@ -271,7 +271,7 @@ ob_skills_cerrar_una() {
 }
 
 ob_skills_confirmar() { # <url> <token> <slug> <true|false> <motivo>
-  curl -s --max-time 8 -X POST -H "Authorization: Bearer $2" -H "content-type: application/json" \
+  ob_curl -s --max-time 8 -X POST -H "Authorization: Bearer $2" -H "content-type: application/json" \
     -d "{\"slug\":\"$3\",\"ok\":$4,\"motivo\":\"$5\"}" "$1/api/skills/aplicado" >/dev/null 2>&1
 }
 

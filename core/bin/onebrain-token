@@ -8,7 +8,6 @@ FILE=$(ob_token_file)
 # token sea de ese cerebro.
 [ -n "$FILE" ] || FILE="${ONE_BRAIN_TOKEN_FILE:-$(ob_state_dir)/token}"
 DIR=$(dirname -- "$FILE")
-URL="${ONE_BRAIN_URL:-https://onebrain.prophet.lat}"
 case "$1" in
   set)
     [ -n "$2" ] || { echo "uso: onebrain-token set <token>" >&2; exit 1; }
@@ -31,9 +30,17 @@ case "$1" in
     fi
     mkdir -p "$DIR"; printf '%s' "$2" > "$FILE"; chmod 600 "$FILE"
     rm -f "$DIR/heredado" 2>/dev/null
-    echo "one-brain: token guardado en $FILE" ;;
+    echo "one-brain: token guardado en $FILE"
+    DESTINO=$(ob_destino_de_llave "$FILE" "") && echo "one-brain: esta llave va a $DESTINO" ;;
   get)
     [ -r "$FILE" ] && cat "$FILE" || { echo "sin token" >&2; exit 1; } ;;
+  archivo)
+    # Dónde está la llave de esta sesión, sin mostrarla: para armar un curl con $(cat …) sin que pase por
+    # la pantalla ni nombrar una ruta fija, que puede ser la de otra llave.
+    # Sólo la que da ob_token_file: si la carpeta es de otro team, no hay ninguna.
+    SUYA=$(ob_token_file)
+    [ -n "$SUYA" ] && [ -r "$SUYA" ] || { echo "sin token" >&2; exit 1; }
+    printf '%s\n' "$SUYA" ;;
   check)
     # Responde SI HAY token, sin revelarlo. Existe porque `get` lo imprime en claro, y cuando
     # una skill le pide al modelo que lo corra sólo para saber si está conectado, la credencial
@@ -47,13 +54,31 @@ case "$1" in
     echo "one-brain: hay token guardado en $FILE ($N caracteres)" ;;
   verify)
     [ -r "$FILE" ] || { echo "sin token" >&2; exit 1; }
+    URL=$(ob_destino_de_llave "$FILE") || exit 1
     TOKEN=$(tr -d ' \t\r\n' < "$FILE")
-    CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+    CODE=$(ob_curl -s -o /dev/null -w "%{http_code}" -X POST \
       -H "Authorization: Bearer $TOKEN" \
       -H "content-type: application/json" \
       -H "accept: application/json, text/event-stream" \
       -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' \
       "$URL/api/mcp")
     [ "$CODE" = "200" ] && echo "one-brain: conexión OK" || { echo "one-brain: falló ($CODE)" >&2; exit 1; } ;;
-  *) echo "uso: onebrain-token set|check|get|verify" >&2; exit 1 ;;
+  servidor)
+    # A qué servidor va la llave. Sin <url>, lo dice (y sale con 1 si esta sesión apunta a otro). Con
+    # <url>, lo guarda al lado de la llave, y lo confirma la persona en SU terminal: el modelo puede
+    # correr este comando, pero no apretar una tecla ahí (el mismo criterio que `ob clave`).
+    [ -n "$2" ] || { ob_destino_de_llave "$FILE" || exit 1; echo; exit 0; }
+    NUEVO=$(ob_url_limpia "$2") || { echo "one-brain: eso no es una dirección de servidor. Va así: https://onebrain.tu-empresa.com" >&2; exit 1; }
+    if ! ( : < /dev/tty ) 2>/dev/null; then
+      echo "one-brain: el servidor lo cambia la persona. Que abra su terminal y pegue: onebrain-token servidor $NUEVO" >&2; exit 1
+    fi
+    printf 'Tu llave de One Brain va a ir a %s. ¿Seguimos? [s/N] ' "$NUEVO" > /dev/tty
+    read -r RESPUESTA < /dev/tty || RESPUESTA=
+    case "$RESPUESTA" in s|S|si|SI|Si|sí|Sí|y|Y|yes) ;; *) echo "one-brain: no cambié nada." >&2; exit 1 ;; esac
+    mkdir -p "$DIR" && REAL=$(ob_carpeta_real "$FILE") && [ -n "$REAL" ] || exit 1
+    ( umask 077; printf '%s\n' "$NUEVO" > "$REAL/.servidor.$$" ) && mv "$REAL/.servidor.$$" "$REAL/servidor" || { rm -f "$REAL/.servidor.$$"; exit 1; }
+    ob_destino_de_llave "$FILE" "" >/dev/null || exit 1
+    echo "one-brain: listo, tu llave va a $NUEVO."
+    [ "$NUEVO" = "$OB_PRODUCCION" ] || echo "one-brain: para que también vaya el conector de Claude Code, poné ONE_BRAIN_URL=$NUEVO en el env de tu ~/.claude/settings.json y reinicialo." ;;
+  *) echo "uso: onebrain-token set|check|get|archivo|verify|servidor" >&2; exit 1 ;;
 esac

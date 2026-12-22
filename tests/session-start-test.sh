@@ -91,6 +91,7 @@ mkdir -p "$FAKEHOME/.config/one-brain"
 printf 'ob_test_0000000000000000' > "$FAKEHOME/.config/one-brain/token"
 
 BASE="http://127.0.0.1:$PUERTO"
+printf '%s\n' "$BASE" > "$FAKEHOME/.config/one-brain/servidor"
 # OB_HOST_CONFIG_DIR adentro del HOME falso es OBLIGATORIO desde que el arranque instala skills:
 # sin esto, correr la suite te escribe una skill "demo" en tu ~/.claude/skills de verdad.
 SALIDA=$(printf '{"session_id":"test-fijo","cwd":"/tmp"}' \

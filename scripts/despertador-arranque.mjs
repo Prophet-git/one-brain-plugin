@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CANDADO, CANDADO_VENCE_MS, DIR, carpetas, leerJson, llave, registrarSesion, vive } from "./despertador-comun.mjs";
+import { CANDADO, CANDADO_VENCE_MS, DIR, carpetas, leerJson, llave, registrarSesion, servidor, vive } from "./despertador-comun.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 
@@ -26,7 +26,8 @@ try {
     // Vivo de verdad: su pid existe y su latido es reciente (un pid solo puede ser de otro proceso).
     const anda = vivo && vive(Number(vivo.pid)) && Date.now() - Number(vivo.vivo_at) < CANDADO_VENCE_MS;
     const mismo = anda && vivo.root === AQUI;
-    if (!mismo) {
+    // Una sesión que apunta a otro servidor no arranca uno ni saca al que anda.
+    if (!mismo && servidor()) {
       if (anda && vivo.root !== AQUI) {
         try { process.kill(Number(vivo.pid)); } catch {}
       }

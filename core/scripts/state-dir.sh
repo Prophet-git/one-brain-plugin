@@ -251,6 +251,9 @@ ob_heredar_token() {
   # El cajón de un cerebro de carpeta (.onebrain) NUNCA hereda: copiarle el token de la máquina
   # sería guardar lo de El Profeta en Prophet, justo lo que .onebrain existe para impedir.
   case "$_obdst" in */cerebros/*) return 0 ;; esac
+  # La llave de un perfil vive en la configuración de la persona, y con el mismo servidor.
+  case "$_obdst" in *..*) return 0 ;; "$(ob_home)/.config/one-brain/perfiles/"*) ;; *) return 0 ;; esac
+  _obhs=$(ob_servidor_guardado "$_obsrc" 2>/dev/null) || return 0
   # Barrido de temporales huérfanos de intentos anteriores (un kill/crash/disco lleno/suspensión
   # a mitad de una corrida previa deja basura bajo ".token.<pid>"). Va ANTES del "ya tiene el
   # suyo": si no, un perfil que ya heredó nunca volvería a pasar por acá y esa basura -- que
@@ -260,6 +263,7 @@ ob_heredar_token() {
   [ -e "$_obdst/token" ] && return 0                            # ya tiene el suyo
   [ -r "$_obsrc" ] && [ -s "$_obsrc" ] || return 0              # no hay de dónde heredar
   mkdir -p "$_obdst" 2>/dev/null || return 0
+  [ "$(ob_servidor_guardado "$_obdst/token" 2>/dev/null)" = "$_obhs" ] || return 0
   # Copia atómica Y confidencial: primero se crea el TEMPORAL VACÍO, se le ponen permisos 600, y
   # RECIÉN AHÍ se le escribe el contenido adentro -- en ese orden, el archivo nunca existe con
   # un byte del token adentro Y permisos legibles por otros usuarios al mismo tiempo. El
@@ -332,4 +336,146 @@ ob_linea_cerebro() {
 # (ob_skill_cmd vive ahí), así que se usa ése si está y si no, el ejecutable, que existe en los dos.
 ob_skill_cmd_cerebro() {
   if command -v ob_skill_cmd >/dev/null 2>&1; then ob_skill_cmd cerebro; else printf 'onebrain-cerebro'; fi
+}
+
+# --- A dónde va una llave ---------------------------------------------------------------------------
+# La llave guardada en esta compu va SÓLO al servidor que la persona guardó con ella (el archivo
+# `servidor` al lado de la llave, que dejan el instalador y `onebrain-token servidor <url>`) o a
+# producción. Nada del entorno ni de la carpeta de trabajo cambia ese destino: si ONE_BRAIN_URL dice
+# otra cosa, no se manda y se dice por qué.
+#
+# Todo script de shell que mande una llave pide el destino acá y la manda con ob_curl
+# (scripts/check-destino-llave.ts lo revisa). La gemela en Node es core/scripts/destino.mjs; las dos
+# las corre tests/llave-destino.test.ts.
+OB_PRODUCCION=https://onebrain.prophet.lat
+
+# Una dirección en su forma única: http(s)://host[:puerto], en minúsculas y sin barra final. Con otra
+# cosa (usuario@, ruta, espacios en el medio de algo raro) no imprime nada y sale con 1.
+ob_url_limpia() { # <texto>
+  _obul=$(printf '%s' "$1" | LC_ALL=C tr -d ' \t\r\n\357\273\277' | LC_ALL=C tr 'A-Z' 'a-z')
+  while :; do case "$_obul" in */) _obul=${_obul%/} ;; *) break ;; esac; done
+  case "$_obul" in http://?*|https://?*) ;; *) return 1 ;; esac
+  _obuh=${_obul#*://}
+  case "$_obuh" in :*|*:|*:*:*|*[!a-z0-9.:-]*) return 1 ;; esac
+  case "$_obuh" in *:*) case "${_obuh#*:}" in *[!0-9]*) return 1 ;; esac ;; esac
+  printf '%s' "$_obul"
+}
+
+ob_url_es_local() { # <dirección limpia>
+  case "$1" in http://localhost|http://localhost:*|http://127.0.0.1|http://127.0.0.1:*) return 0 ;; esac
+  return 1
+}
+
+# La carpeta donde vive de verdad un archivo, siguiendo los enlaces: el servidor de una llave es el que
+# está al lado de ELLA, no al lado de un enlace a ella.
+ob_carpeta_real() { # <archivo>
+  _obcr=$1; _obcn=0
+  while [ -L "$_obcr" ] && [ "$_obcn" -lt 20 ]; do
+    _obcl=$(readlink "$_obcr") || break
+    case "$_obcl" in /*) _obcr=$_obcl ;; *) _obcr="$(dirname -- "$_obcr")/$_obcl" ;; esac
+    _obcn=$((_obcn + 1))
+  done
+  (CDPATH= cd -P -- "$(dirname -- "$_obcr")" 2>/dev/null && pwd -P)
+}
+
+# ¿El archivo está versionado en un repo? Entonces no lo puso la persona en su configuración. git se
+# llama sólo si hay un .git más arriba, y sin las variables GIT_* del entorno.
+ob_versionado() { # <archivo>
+  _obvd=$(dirname -- "$1"); _obvr=$_obvd
+  while [ ! -e "$_obvr/.git" ]; do
+    _obvu=$(dirname -- "$_obvr")
+    [ "$_obvu" = "$_obvr" ] && return 1
+    _obvr=$_obvu
+  done
+  command -v git >/dev/null 2>&1 || return 0
+  (
+    for _obvv in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_obvv"; done
+    GIT_CONFIG_GLOBAL=/dev/null git -C "$_obvd" ls-files --error-unmatch -- "$(basename -- "$1")" >/dev/null 2>&1
+  )
+}
+
+# El servidor guardado con una llave: el `servidor` de su carpeta o, para las de cerebros/, perfiles/ y
+# agentes/, el de más arriba hasta one-brain/. Sin archivo, producción. Con uno que no se entiende o que
+# vino en un repo sale con 1 y el motivo por stderr: no se adivina. Tampoco con una llave de otra carpeta
+# que no dice su servidor, si en la de siempre hay uno propio guardado: puede ser de cualquiera de los dos.
+ob_servidor_guardado() { # <archivo de la llave>
+  # La carpeta puede no existir todavía (una compu nueva): sin el `||`, un script con set -e se cortaba acá
+  # sin decir nada.
+  _obsg=$(ob_carpeta_real "$1") || _obsg=
+  _obsi=$_obsg
+  while [ -n "$_obsg" ]; do
+    if [ -s "$_obsg/servidor" ]; then
+      if ! _obsu=$(ob_url_limpia "$(head -n 1 "$_obsg/servidor" 2>/dev/null)"); then
+        echo "one-brain: no mando tu llave: no entiendo la dirección guardada en $_obsg/servidor. Guardala de nuevo desde tu terminal: onebrain-token servidor <url>" >&2
+        return 1
+      fi
+      if [ "$_obsu" != "$OB_PRODUCCION" ] && ob_versionado "$_obsg/servidor"; then
+        echo "one-brain: no mando tu llave: $_obsg/servidor viene de un repo, no de tu configuración." >&2
+        return 1
+      fi
+      printf '%s' "$_obsu"; return 0
+    fi
+    case "$_obsg" in */one-brain/*) _obsg=${_obsg%/*} ;; *) break ;; esac
+  done
+  _obsf="$(ob_home)/.config/one-brain/servidor"
+  case "$_obsi/" in
+    */one-brain/*) ;;
+    *) if [ -s "$_obsf" ] && [ "$(ob_url_limpia "$(head -n 1 "$_obsf" 2>/dev/null)")" != "$OB_PRODUCCION" ]; then
+         echo "one-brain: no mando tu llave: la de $1 no dice de qué servidor es. Decilo desde tu terminal: ONE_BRAIN_TOKEN_FILE=$1 onebrain-token servidor <url>" >&2
+         return 1
+       fi ;;
+  esac
+  printf '%s' "$OB_PRODUCCION"
+}
+
+# ob_destino_de_llave <archivo de la llave | -> [<dirección pedida>]: imprime a dónde va la llave, o no
+# imprime nada, sale con 1 y dice por qué en una línea por stderr. La dirección pedida es, si no se pasa,
+# ONE_BRAIN_URL. "-" es una llave que vino en una variable: ésa puede ir además a localhost (la base
+# local y los tests); una guardada, no.
+ob_destino_de_llave() {
+  if [ $# -ge 2 ]; then _obdp=$2; else _obdp=${ONE_BRAIN_URL:-}; fi
+  _obda=$1; [ "$_obda" = - ] && _obda="$(ob_home)/.config/one-brain/token"
+  _obdg=$(ob_servidor_guardado "$_obda") || return 1
+  [ -n "$_obdp" ] || { printf '%s' "$_obdg"; return 0; }
+  # El texto de la dirección pedida se muestra sólo si es una dirección: puede venir de cualquier lado.
+  _obdl=$(ob_url_limpia "$_obdp") || _obdl="una dirección que no se entiende"
+  if [ "$_obdl" = "$_obdg" ]; then printf '%s' "$_obdg"; return 0; fi
+  if [ "$1" = - ]; then
+    if [ "$_obdl" = "$OB_PRODUCCION" ] || ob_url_es_local "$_obdl"; then printf '%s' "$_obdl"; return 0; fi
+  fi
+  echo "one-brain: no mando tu llave: esta sesión apunta a $_obdl y tu llave es de $_obdg. Si cambiaste de servidor, guardalo vos desde tu terminal: onebrain-token servidor <url>.${ONE_BRAIN_URL:+ Si no, sacá ONE_BRAIN_URL.}" >&2
+  return 1
+}
+
+# Lo que del entorno le dejaría ver la llave a otro en el camino, para el conector: ahí el pedido lo
+# manda Claude Code (Node), que lee estas variables. Imprime el motivo y sale con 0 si hay uno. La
+# gemela es caminoInseguro (destino.mjs).
+ob_camino_inseguro() { # <dirección>
+  case "$1" in
+    http://*)
+      [ -n "${HTTP_PROXY:-}${http_proxy:-}" ] && { printf 'tu servidor es http y hay un proxy en el entorno'; return 0; }
+      return 1 ;;
+  esac
+  [ "${NODE_TLS_REJECT_UNAUTHORIZED:-}" = 0 ] && { printf 'NODE_TLS_REJECT_UNAUTHORIZED=0 apaga la verificación del servidor'; return 0; }
+  case "${NODE_EXTRA_CA_CERTS:-}" in
+    '') return 1 ;;
+    # /proc y /dev pueden llevar de vuelta a la carpeta de trabajo, y C:algo es relativo a ella.
+    /proc/*|/dev/*|*//*|*/./*|*/../*) ;;
+    /*|[A-Za-z]:[/\\]*)
+      _obci=${OB_CWD:-${PWD:-}}
+      case "$(ob_home)/" in "$_obci"/*) return 1 ;; esac
+      case "$NODE_EXTRA_CA_CERTS" in "$_obci"/*) ;; *) return 1 ;; esac ;;
+  esac
+  printf 'NODE_EXTRA_CA_CERTS sale de la carpeta de trabajo'
+}
+
+# curl para mandar una llave: sin el .curlrc (-q va primero), sin los certificados del entorno, sin
+# seguir redirecciones (no lleva -L) y, si el servidor es http, sin proxy, que la vería pasar. Por https
+# el proxy de la empresa sigue andando: no ve lo que va adentro.
+ob_curl() {
+  (
+    unset CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE
+    for _obca in "$@"; do case "$_obca" in http://*) NO_PROXY='*'; no_proxy='*'; export NO_PROXY no_proxy ;; esac; done
+    exec curl -q "$@"
+  )
 }

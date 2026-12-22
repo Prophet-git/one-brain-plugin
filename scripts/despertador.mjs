@@ -14,6 +14,7 @@
 import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { obFetch } from "../core/scripts/destino.mjs";
 import {
   CADA_MS, CANDADO, CANDADO_VENCE_MS, ENTRADA, LEIDOS, SIN_SESIONES_MS, carpetas, elegirSesion, escribirEnSocket,
   abrirAviso, cerrarAviso, esId, leerJson, llave, servidor, sesionesVivas, limpiarRegistro, anotar, vive,
@@ -35,7 +36,7 @@ async function pedir(ruta, init = {}) {
   const k = llave();
   const base = servidor();
   if (!k || !base) throw new SinLlave("sin llave o servidor sin https");
-  const r = await fetch(`${base}${ruta}`, {
+  const r = await obFetch(`${base}${ruta}`, {
     ...init,
     headers: { authorization: `Bearer ${k}`, "x-onebrain-client": "claude-code", "content-type": "application/json", ...init.headers },
     signal: AbortSignal.timeout(20_000),

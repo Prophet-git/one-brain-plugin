@@ -4,7 +4,6 @@
 OB_BIN_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)
 . "$OB_BIN_DIR/../scripts/state-dir.sh"
 FILE=$(ob_token_file)
-URL="${ONE_BRAIN_URL:-https://onebrain.prophet.lat}"
 
 # Para ob_skill_cmd: cómo se invoca una skill de One Brain en el programa donde esto corre.
 # Silencioso si falta (un bin copiado suelto): ob_skill_cmd tiene default y nadie se queda sin
@@ -32,11 +31,12 @@ case "$1" in
     [ -n "$2" ] || { echo "uso: onebrain-constitution set <archivo.md>" >&2; exit 1; }
     [ -r "$2" ] || { echo "one-brain: no puedo leer '$2'" >&2; exit 1; }
     [ -r "$FILE" ] || { echo "sin token. Conectá con $(ob_skill_cmd connect) <token>." >&2; exit 1; }
+    URL=$(ob_destino_de_llave "$FILE") || exit 1
     TOKEN=$(tr -d ' \t\r\n' < "$FILE")
     BODY=$(json_encode_file "$2") || {
       echo "one-brain: necesito 'jq', 'python3' o 'perl' para guardar la constitución (no encontré ninguno)." >&2; exit 1;
     }
-    CODE=$(printf '%s' "$BODY" | curl -s -o /dev/null -w "%{http_code}" -X PUT \
+    CODE=$(printf '%s' "$BODY" | ob_curl -s -o /dev/null -w "%{http_code}" -X PUT \
       -H "Authorization: Bearer $TOKEN" \
       -H "content-type: application/json" \
       --data-binary @- \

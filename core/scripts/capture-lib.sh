@@ -31,6 +31,10 @@ if ! command -v ob_token_file >/dev/null 2>&1; then
     printf '%s' "${ONE_BRAIN_TOKEN_FILE:-$(ob_state_dir)/token}"
   }
 fi
+# Y sin la función que dice a dónde va una llave, no se manda ninguna (ob_curl sólo corre después).
+if ! command -v ob_destino_de_llave >/dev/null 2>&1; then
+  ob_destino_de_llave() { echo "one-brain: no mando tu llave: la instalación está incompleta (falta core/scripts/state-dir.sh)." >&2; return 1; }
+fi
 
 # ob_host — en qué programa corre esta copia del core: "codex" | "claude".
 #
@@ -380,7 +384,8 @@ ob_try_save() {
   [ -r "$_tf" ] && _tok=$(tr -d ' \t\r\n' < "$_tf" 2>/dev/null)
   # sin token no es un payload malo: es una instalación a medio conectar. Reintentable.
   [ -n "$_tok" ] || return 1
-  _url="${ONE_BRAIN_URL:-https://onebrain.prophet.lat}"
+  # Otra dirección no condena el payload: queda en la cola hasta que la sesión apunte al servidor.
+  _url=$(ob_destino_de_llave "$_tf" 2>/dev/null) || return 1
   _obcc=$(ob_cerebro_de_carpeta 2>/dev/null)
   # El CUERPO de la respuesta se conserva (antes iba a /dev/null). Cuando el server rechaza un
   # payload dice exactamente qué campo está mal, y tirar ese texto es la razón de que un
@@ -388,7 +393,7 @@ ob_try_save() {
   # vacío, demasiado largo"). Queda en OB_ULTIMO_RECHAZO para que ob_flush_queue lo escriba
   # junto al archivo.
   OB_ULTIMO_RECHAZO=""
-  _resp=$(curl -s --max-time 8 -w '\n%{http_code}' -X POST \
+  _resp=$(ob_curl -s --max-time 8 -w '\n%{http_code}' -X POST \
     -H "Authorization: Bearer $_tok" -H "content-type: application/json" \
     -H "x-onebrain-client: $(ob_via)" \
     -H "x-onebrain-cerebro:${_obcc:+ $_obcc}" \

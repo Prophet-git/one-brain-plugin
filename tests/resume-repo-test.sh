@@ -45,6 +45,7 @@ assert_eq() { # <desc> <esperado> <actual>
 # Corre el arranque con <cwd> en el input del hook y devuelve las rutas con las que llegó
 # /api/resume al server, en orden y separadas por un espacio.
 resume_de() {
+  printf 'http://127.0.0.1:%s\n' "$PUERTO" > "$FAKEHOME/.config/one-brain/servidor"
   : > "$PATHS"
   printf '{"session_id":"test-repo","cwd":"%s"}' "$1" \
     | HOME="$FAKEHOME" ONE_BRAIN_URL="http://127.0.0.1:$PUERTO" OB_HOST_CONFIG_DIR="$FAKEHOME/.claude" \

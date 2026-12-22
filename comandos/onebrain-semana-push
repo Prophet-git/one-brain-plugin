@@ -75,5 +75,4 @@ fi
 printf '%s' "$T" > "$MARCA" 2>/dev/null
 
 ONE_BRAIN_TOKEN_FILE="$TOKEN_FILE" ONE_BRAIN_SEMANA_DIR="$ESTADO" \
-ONE_BRAIN_URL="${ONE_BRAIN_URL:-https://onebrain.prophet.lat}" \
   exec python3 "$RECOLECTOR" ${AHORA:+--ahora}

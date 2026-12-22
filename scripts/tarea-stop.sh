@@ -51,8 +51,9 @@ MARCAS="${XDG_STATE_HOME:-$HOME/.local/state}/one-brain/tarea-revision"
 MARCA="$MARCAS/$OB_TAREA_ID"
 [ "$(head -n 1 "$MARCA" 2>/dev/null)" = "$PR" ] && exit 0
 
+# A dónde va, antes de leerla: después ya no se sabe si vino de la variable o del archivo.
+URL=$(ob_url_de_llave) || exit 0
 ob_llave_agente || exit 0
-URL=$(ob_url_servidor)
 
 # mcp <id> <tool> <argumentos JSON>: un tools/call suelto (el transporte no tiene sesión). Imprime el
 # cuerpo de la respuesta y, en la última línea, el estado HTTP. La llave va por un descriptor y no en
@@ -63,7 +64,7 @@ import json, os
 print(json.dumps({"jsonrpc": "2.0", "id": int(os.environ["OB_ID"]), "method": "tools/call",
                   "params": {"name": os.environ["OB_TOOL"], "arguments": json.loads(os.environ["OB_ARGS"])}}))
 ') || return 1
-  printf '%s' "$_cuerpo" | curl -s --max-time 8 -w '\n%{http_code}' -X POST "$URL/api/mcp" \
+  printf '%s' "$_cuerpo" | ob_curl -s --max-time 8 -w '\n%{http_code}' -X POST "$URL/api/mcp" \
     -H @/dev/fd/3 -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
     -H "mcp-protocol-version: 2025-06-18" -H "x-onebrain-client: claude" -H "x-onebrain-sin-reglas: 1" \
     --data-binary @- 3<<EOF

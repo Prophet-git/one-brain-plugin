@@ -16,13 +16,20 @@ import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { mergeEnv, diasDesde, estaIgnorado, mismoRepo, origenDeBajada, repoParaCompartir, skillCmd, tokenFile } from "../scripts/project-lib.mjs";
+import { destinoDeLlave, obFetch } from "../scripts/destino.mjs";
 import { preguntar, esSi } from "../scripts/tty.mjs";
 
-const URL_BASE = process.env.ONE_BRAIN_URL || "https://onebrain.prophet.lat";
 
 function salir(msg, codigo = 1) {
   console.error(msg);
   process.exit(codigo);
+}
+
+/** A dónde va la llave (destino.mjs): si esta sesión apunta a otro lado, no se manda. */
+function urlBase() {
+  const d = destinoDeLlave({ archivo: tokenFile() });
+  if (d.motivo) salir(`one-brain: ${d.motivo}`);
+  return d.url;
 }
 
 function token() {
@@ -55,7 +62,7 @@ function repoLocal(dir) {
 }
 
 async function pedir(ruta, opciones) {
-  const res = await fetch(`${URL_BASE}${ruta}`, {
+  const res = await obFetch(`${urlBase()}${ruta}`, {
     ...opciones,
     headers: { authorization: `Bearer ${token()}`, "content-type": "application/json", ...(opciones?.headers || {}) },
   });
