@@ -15,7 +15,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync } from "n
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join, dirname, resolve } from "node:path";
-import { mergeEnv, diasDesde, estaIgnorado, mismoRepo, skillCmd, tokenFile } from "../scripts/project-lib.mjs";
+import { mergeEnv, diasDesde, estaIgnorado, mismoRepo, origenDeBajada, repoParaCompartir, skillCmd, tokenFile } from "../scripts/project-lib.mjs";
 import { preguntar, esSi } from "../scripts/tty.mjs";
 
 const URL_BASE = process.env.ONE_BRAIN_URL || "https://onebrain.prophet.lat";
@@ -117,7 +117,7 @@ const local = repoLocal(dir);
 const coincide = mismoRepo(profile?.repo_url, local);
 if (coincide === false) {
   console.log(`\n  ¡OJO! Estás parado en un repo distinto al del proyecto.`);
-  console.log(`    acá:       ${local}`);
+  console.log(`    acá:       ${repoParaCompartir(local) || "un remoto que no es https ni ssh"}`);
   console.log(`    proyecto:  ${profile.repo_url}`);
   if (!confirmarEnTerminal("  ¿Escribo igual las credenciales de este proyecto acá?")) {
     salir("\n  Cancelado. No se escribió nada.\n", 0);
@@ -130,7 +130,7 @@ if (!confirmarEnTerminal(`\n  ¿Escribo estas ${secretos.length} credenciales en
 
 const { secretos: valores } = await pedir("/api/project/materialize", {
   method: "POST",
-  body: JSON.stringify({ project: proyecto, origen: local || dir }),
+  body: JSON.stringify({ project: proyecto, origen: origenDeBajada(profile?.repo_url, local) }),
 });
 
 const gitignore = existsSync(join(dir, ".gitignore")) ? readFileSync(join(dir, ".gitignore"), "utf8") : "";

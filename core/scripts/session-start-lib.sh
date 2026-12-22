@@ -182,6 +182,48 @@ ob_repo_remote() {
   git -C "$_obd" remote get-url origin 2>/dev/null | head -n1
 }
 
+# ob_repo_normalizado <remoto> — el mismo repo escrito siempre igual ("github.com/org/repo"): sin
+# usuario, clave, puerto, protocolo ni .git. Es normalizarRepoUrl (src/lib/project-profiles.ts, con el
+# porqué de cada paso) en sh, porque el arranque corre también donde no hay python ni node;
+# tests/arranque-privado.test.ts pasa la misma tabla por las dos.
+ob_repo_normalizado() {
+  printf '%s' "$1" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C sed -E \
+    -e 's/^[[:space:]]+//' -e 's/[[:space:]]+$//' -e 's/^git\+//' \
+    -e 's#^((https?|ssh|git)://([^/]*@)?[^/:@]+):[0-9]+(/|$)#\1\4#' -e 's#^(https?|ssh|git)://##' \
+    -e 's#^[^/]*@##' -e 's#^www\.(github\.com[/:])#\1#' -e 's#^([^/:]+)[/:]+#\1/#' \
+    -e 's#/+$##' -e 's#\.git$##' -e 's#/+$##'
+}
+
+# ob_pedir_resume <url> <token> <carpeta temporal> <remoto> — deja en <carpeta>/resume la respuesta de
+# /api/resume, con la ficha del proyecto si el repo de la carpeta es de uno del team.
+#
+# El remoto NO sale de la máquina (hasta el 21-dic-2026 salía tal cual, con el usuario y el token si la
+# URL los traía, y también el de un repo personal). El servidor manda los repos del team (?repos=1),
+# se compara acá, y recién si está en la lista se pide su ficha. Lo que se manda es la línea de la
+# lista: algo que el servidor ya tenía. Sin lista (un servidor viejo, un error) no sale nada del repo
+# y queda el handoff del primer pedido.
+#
+# Son hasta dos pedidos en fila, y los dos juntos entran en los mismos 8 s que cualquier otra llamada
+# del arranque: el segundo usa lo que sobró del primero y, si no sobró nada, no sale.
+ob_pedir_resume() {
+  if [ -z "$4" ]; then
+    curl -s --max-time 8 -H "Authorization: Bearer $2" "$1/api/resume" > "$3/resume" 2>/dev/null
+    return 0
+  fi
+  _obdesde=$(date +%s)
+  curl -s --max-time 8 -H "Authorization: Bearer $2" "$1/api/resume?repos=1" > "$3/resume" 2>/dev/null
+  _obrn=$(ob_repo_normalizado "$4")
+  [ -n "$_obrn" ] || return 0
+  _obrt=$(ob_json_field repos "$(cat "$3/resume" 2>/dev/null)" | tr ' ' '\n' | grep -Fx -e "$_obrn" | head -n1)
+  [ -n "$_obrt" ] || return 0
+  # 7 y no 8: `date` cuenta segundos enteros, así que lo gastado puede ser hasta uno más.
+  _obsobra=$((7 - $(date +%s) + _obdesde))
+  [ "$_obsobra" -gt 0 ] || return 0
+  curl -s --max-time "$_obsobra" -G --data-urlencode "repo=$_obrt" -H "Authorization: Bearer $2" "$1/api/resume" > "$3/resume.repo" 2>/dev/null
+  [ -n "$(ob_json_field resume "$(cat "$3/resume.repo" 2>/dev/null)")" ] && mv -f "$3/resume.repo" "$3/resume"
+  return 0
+}
+
 # ob_session_start — el arranque entero. Lee el input del hook de stdin (los dos programas lo
 # pasan igual: un JSON con session_id, cwd, transcript_path...). Silencioso ante cualquier
 # fallo: nunca bloquea el arranque de una sesión.
@@ -252,7 +294,8 @@ ob_session_start() {
     # Las 5-6 llamadas de arranque son INDEPENDIENTES entre sí → se disparan en PARALELO (curl en
     # background a archivos temporales) y se espera a todas juntas con `wait`. Antes eran secuenciales
     # (hasta 6×8s de espera acumulada en el peor caso); ahora el arranque tarda lo que la MÁS lenta
-    # (~8s tope), no la suma. Silencioso ante fallo, igual que antes.
+    # (~8s tope), no la suma. La única que encadena dos pedidos es la de /api/resume, y los dos
+    # comparten ese mismo tope (ob_pedir_resume). Silencioso ante fallo, igual que antes.
     OB_TMP=$(mktemp -d 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}/ob-start-$$")
     mkdir -p "$OB_TMP" 2>/dev/null
 
@@ -267,15 +310,8 @@ ob_session_start() {
     # peso era lo que hacía que Claude Code truncara todo el contexto de arranque.
     ob_feat_on daily-synthesis && curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/synthesis?peek=1" > "$OB_TMP/synthesis" 2>/dev/null &
     # Continuidad: el handoff más reciente del PROPIO usuario (≤3 días), para retomar donde quedó.
-    # repo=: el remote de git de la carpeta de la sesión, para que el server sume la ficha del
-    # proyecto que vive en ese repo. Lo codifica curl (-G --data-urlencode): no suma ninguna
-    # herramienta que el arranque no use ya. Sin git o sin remote, la llamada queda como antes.
-    OB_REPO=$(ob_repo_remote "$OB_CWD")
-    if [ -n "$OB_REPO" ]; then
-      curl -s --max-time 8 -G --data-urlencode "repo=$OB_REPO" -H "Authorization: Bearer $TOKEN" "$URL/api/resume" > "$OB_TMP/resume" 2>/dev/null &
-    else
-      curl -s --max-time 8 -H "Authorization: Bearer $TOKEN" "$URL/api/resume"    > "$OB_TMP/resume"    2>/dev/null &
-    fi
+    # Con la ficha del proyecto que vive en el repo de la carpeta, si es uno del team (ob_pedir_resume).
+    ob_pedir_resume "$URL" "$TOKEN" "$OB_TMP" "$(ob_repo_remote "$OB_CWD")" &
     # Menciones pendientes que te dejó un compañero (string ya formateado, o "" si no hay).
     # También tiene efecto: marca las resoluciones como vistas. Mismo criterio que arriba.
     # ?arranque=1 suma las tareas que esperan a quien arranca (campo `arranque`, skill arranque) y

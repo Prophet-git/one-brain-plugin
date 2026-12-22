@@ -16,7 +16,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { nombresDeEnv, leerEnv, parsearArgsPush, descripcionDeReadme, camposDeDescripcion, skillCmd, tokenFile } from "../scripts/project-lib.mjs";
+import { nombresDeEnv, leerEnv, parsearArgsPush, descripcionDeReadme, camposDeDescripcion, repoParaCompartir, skillCmd, tokenFile } from "../scripts/project-lib.mjs";
 import { preguntar, esSi } from "../scripts/tty.mjs";
 
 const URL_BASE = process.env.ONE_BRAIN_URL || "https://onebrain.prophet.lat";
@@ -103,7 +103,7 @@ function leerRoadmap(dir, archivo) {
 
 const perfil = {
   ...camposDeDescripcion(opts.descripcion, descripcionPropuesta(dir)),
-  repo_url: git(dir, "remote", "get-url", "origin"),
+  repo_url: repoParaCompartir(git(dir, "remote", "get-url", "origin")),
   default_branch: git(dir, "rev-parse", "--abbrev-ref", "HEAD"),
   // No se detecta: vercel.json no la tiene y .vercel/project.json guarda ids, no la URL.
   prod_url: opts.prod || null,
@@ -161,7 +161,7 @@ const res = await fetch(`${URL_BASE}/api/project`, {
   method: "POST",
   headers: { authorization: `Bearer ${token()}`, "content-type": "application/json" },
   body: JSON.stringify({
-    project: proyecto, profile: perfil, secretos, origen: perfil.repo_url || dir,
+    project: proyecto, profile: perfil, secretos, origen: perfil.repo_url || "una carpeta sin repo",
     permitir_repo_repetido: opts.igualCrear,
   }),
 });

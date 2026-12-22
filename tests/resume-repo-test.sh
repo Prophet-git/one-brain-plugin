@@ -1,12 +1,12 @@
 #!/bin/sh
-# El arranque le manda a /api/resume el remote de git de la carpeta de la sesión (?repo=), para
-# que el server sume la ficha del proyecto. Este test corre el hook contra el server mock en
-# cinco carpetas y mira la ruta EXACTA que le llegó al server:
-#   - repo con remote              → ?repo=<remote codificado>
-#   - subcarpeta de ese repo       → el mismo remote
-#   - carpeta sin git              → /api/resume pelado, igual que antes
-#   - repo sin remote              → /api/resume pelado
-#   - remote con caracteres raros  → el server lo decodifica y le queda idéntico
+# El arranque suma la ficha del proyecto que vive en el repo de la carpeta. Primero le pide a
+# /api/resume la lista de repos del team (?repos=1), compara ACÁ, y sólo si el de la carpeta está en
+# la lista lo manda (?repo=), escrito como lo tiene el servidor. Corre el hook contra el server mock y
+# mira las rutas EXACTAS que le llegaron:
+#   - repo del team (https, ssh, con usuario y token), o una subcarpeta → la lista y después ?repo=
+#   - repo que no es del team      → sólo la lista
+#   - sin git o sin remote         → /api/resume pelado, como siempre
+# Los casos raros, el servidor viejo y Codex: tests/arranque-privado.test.ts.
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$DIR/.." && pwd)
 
@@ -19,7 +19,8 @@ limpiar() {
 trap limpiar EXIT INT TERM
 
 PATHS="$TMP/paths.log"
-OB_MOCK_PATHS="$PATHS" python3 "$DIR/mock-server.py" 0 > "$TMP/mock.out" 2>/dev/null & MOCK=$!
+printf '{"/api/resume": {"resume": "Quedaste a mitad.", "repos": "github.com/otra/cosa github.com/prophet-git/one-brain"}}' > "$TMP/respuestas.json"
+OB_MOCK_RESPUESTAS="$TMP/respuestas.json" OB_MOCK_PATHS="$PATHS" python3 "$DIR/mock-server.py" 0 > "$TMP/mock.out" 2>/dev/null & MOCK=$!
 
 PUERTO=""
 ESPERA=0
@@ -41,39 +42,30 @@ assert_eq() { # <desc> <esperado> <actual>
   if [ "$2" = "$3" ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); printf 'FAIL: %s\n  esperado=%s\n  actual=  %s\n' "$1" "$2" "$3"; fi
 }
 
-# Corre el arranque con <cwd> en el input del hook y devuelve la ruta con la que llegó
-# /api/resume al server (una sola línea; "" si no llegó).
+# Corre el arranque con <cwd> en el input del hook y devuelve las rutas con las que llegó
+# /api/resume al server, en orden y separadas por un espacio.
 resume_de() {
   : > "$PATHS"
   printf '{"session_id":"test-repo","cwd":"%s"}' "$1" \
     | HOME="$FAKEHOME" ONE_BRAIN_URL="http://127.0.0.1:$PUERTO" OB_HOST_CONFIG_DIR="$FAKEHOME/.claude" \
       sh "$ROOT/scripts/session-start.sh" >/dev/null 2>&1
-  grep '^/api/resume' "$PATHS" | head -n1
+  # curl escribe el hex en minúscula (%2f) o en mayúscula según la versión: se compara en minúscula.
+  grep '^/api/resume' "$PATHS" | tr 'A-Z' 'a-z' | tr '\n' ' ' | sed 's/ $//'
 }
-
-# El valor de repo= tal como lo decodifica el server (parse_qs, igual que haría Next con
-# searchParams.get). Así se prueba la ida y vuelta, no un string codificado a mano.
-repo_decodificado() {
-  python3 -c 'import sys, urllib.parse as u
-q = u.urlsplit(sys.argv[1]).query
-sys.stdout.write(u.parse_qs(q).get("repo", [""])[0])' "$1"
-}
+CON_REPO="/api/resume?repos=1 /api/resume?repo=github.com%2fprophet-git%2fone-brain"
 
 REPO="$TMP/proyecto"
 mkdir -p "$REPO/src/adentro"
 git -C "$REPO" init -q
 git -C "$REPO" remote add origin "https://github.com/Prophet-git/one-brain.git"
-
-R=$(resume_de "$REPO")
-# curl escribe el hex en minúscula (%3a); los dos son válidos, así que se compara sin mayúsculas.
-assert_eq "repo con remote: sale ?repo= codificado" \
-  "/api/resume?repo=https%3a%2f%2fgithub.com%2fprophet-git%2fone-brain.git" "$(printf '%s' "$R" | tr 'A-Z' 'a-z')"
-assert_eq "repo con remote: el server lo lee igual" \
-  "https://github.com/Prophet-git/one-brain.git" "$(repo_decodificado "$R")"
-
-R=$(resume_de "$REPO/src/adentro")
-assert_eq "subcarpeta del repo: mismo remote" \
-  "https://github.com/Prophet-git/one-brain.git" "$(repo_decodificado "$R")"
+assert_eq "repo del team: la lista y después el repo" "$CON_REPO" "$(resume_de "$REPO")"
+assert_eq "subcarpeta del repo: igual" "$CON_REPO" "$(resume_de "$REPO/src/adentro")"
+git -C "$REPO" remote set-url origin "https://ana:ghp_secreto@github.com/Prophet-git/one-brain.git"
+assert_eq "con usuario y token: sale sin ellos" "$CON_REPO" "$(resume_de "$REPO")"
+git -C "$REPO" remote set-url origin "git@github.com:Prophet-git/one-brain.git"
+assert_eq "por ssh: igual" "$CON_REPO" "$(resume_de "$REPO")"
+git -C "$REPO" remote set-url origin "https://github.com/ana/diario.git"
+assert_eq "repo personal: no se manda" "/api/resume?repos=1" "$(resume_de "$REPO")"
 
 SINGIT="$TMP/suelta"
 mkdir -p "$SINGIT"
@@ -83,18 +75,6 @@ SINREMOTE="$TMP/sin-remote"
 mkdir -p "$SINREMOTE"
 git -C "$SINREMOTE" init -q
 assert_eq "repo sin remote: /api/resume sin query" "/api/resume" "$(resume_de "$SINREMOTE")"
-
-RARO="$TMP/raro"
-mkdir -p "$RARO"
-git -C "$RARO" init -q
-REMOTE_RARO='git@github.com:Pro phet/ñandú&x=1+2#frag%41.git'
-git -C "$RARO" remote add origin "$REMOTE_RARO"
-R=$(resume_de "$RARO")
-assert_eq "remote con caracteres raros: ida y vuelta idéntica" "$REMOTE_RARO" "$(repo_decodificado "$R")"
-case "$R" in
-  *'&x='*|*' '*|*'#'*) FAIL=$((FAIL+1)); printf 'FAIL: remote raro salió sin codificar: %s\n' "$R" ;;
-  *) PASS=$((PASS+1)) ;;
-esac
 
 printf 'resume-repo: %s ok, %s fallas\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

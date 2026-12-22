@@ -134,23 +134,66 @@ export function estaIgnorado(gitignore, destino) {
   });
 }
 
-/** El nombre del repo tal como lo guarda el perfil, para comparar con dónde estoy parado.
- *  Normaliza las formas de la misma URL (ssh, https, con y sin .git). */
+/** El mismo repo escrito siempre igual, para comparar con dónde estoy parado: sin protocolo, usuario,
+ *  clave, puerto ni .git. Es normalizarRepoUrl del servidor (el porqué de cada paso está ahí);
+ *  tests/arranque-privado.test.ts pasa la misma tabla por las dos. */
 export function normalizarRepo(url) {
   if (!url) return null;
-  return url.trim()
-    .replace(/^git@([^:]+):/, "https://$1/")
-    .replace(/\.git$/, "")
-    .replace(/\/$/, "")
-    .toLowerCase();
+  return url.trim().toLowerCase().replace(/^git\+/, "")
+    .replace(/^((?:https?|ssh|git):\/\/(?:[^/]*@)?[^/:@]+):\d+(?=\/|$)/, "$1")
+    .replace(/^(?:https?|ssh|git):\/\//, "").replace(/^[^/]*@/, "").replace(/^www\.(?=github\.com[/:])/, "")
+    .replace(/^([^/:]+)[/:]+/, "$1/")
+    .replace(/\/+$/, "").replace(/\.git$/, "").replace(/\/+$/, "");
+}
+
+/** La URL sin la clave: en https sale todo lo de antes de la `@`; en ssh queda el usuario, que es parte
+ *  de la dirección, y sale la contraseña. */
+function sinCredenciales(url) {
+  return url
+    .replace(/^((?:git\+)?[a-z]+:\/\/)([^/]*)@/i, (_, esquema, quien) => esquema + (/ssh/i.test(esquema) ? `${quien.split(":")[0]}@` : ""))
+    .replace(/^([^/\s]*)@(?=([^/:\s]+)([:/]))/, (todo, quien, _host, sigue) => (sigue === ":" && !quien.includes(":") ? todo : ""))
+    .replace(/^(?=(?:github\.com|gitlab\.com|bitbucket\.org)\/)/i, "https://");
+}
+
+/** Las formas de escribir un repo que se conocen: https, git, ssh y la corta de ssh, sin query, sin
+ *  prefijo `algo::` y sin una `@` que no sea la del usuario de ssh. */
+const FORMA_CONOCIDA = /^(?:(?:git\+)?(?:https?|git):\/\/[^\s@?#]+|(?:git\+)?ssh:\/\/(?:[^\s@:/?#]+@)?[^\s@?#]+|(?:[^\s@:/\\?#]+@)?[^\s@:/\\?#]{2,}:(?!:|\/\/|\\)[^\s@?#]+)$/i;
+
+/** El remoto tal como puede salir de la máquina, sin la clave. null si no es una forma conocida: una ruta
+ *  de esta máquina, o `gcrypt::https://ana:clave@…`, donde no se sabe qué es una clave. Es
+ *  repoParaGuardar del servidor. */
+export function repoParaCompartir(url) {
+  const limpia = sinCredenciales((url || "").trim());
+  return FORMA_CONOCIDA.test(limpia) ? limpia : null;
+}
+
+/** Desde dónde se bajaron las claves, para el rastro que ve el team: el repo sólo si es el del proyecto.
+ *  Si es otro se dice que es otro, que es la alarma, pero no cuál. Si el proyecto no tiene repo cargado
+ *  no hay con qué comparar, y eso no es una alarma. */
+export function origenDeBajada(repoPerfil, repoLocal) {
+  if (!repoLocal) return "una carpeta sin repo";
+  const mismo = mismoRepo(repoPerfil, repoLocal);
+  if (mismo === null) return "un repo sin comparar (el proyecto no tiene uno cargado)";
+  return mismo ? repoParaCompartir(repoLocal) || "el repo del proyecto" : "otro repo";
+}
+
+/** El repo para decidir si se escriben credenciales. normalizarRepo junta de más fuera de los hosts donde
+ *  se sabe que el usuario, el puerto y la barra no cambian el repo: en un servidor propio, `ana@srv:app` y
+ *  `beto@srv:app` son dos carpetas. Ahí sólo se iguala la clave de la URL, `git@` con https y el .git. */
+function paraDecidir(url) {
+  const n = normalizarRepo(url);
+  if (!n || /^(?:github\.com|gitlab\.com|bitbucket\.org)\//.test(n)) return n;
+  const u = url.trim();
+  return (/^[a-z+]+:\/\//i.test(u) ? sinCredenciales(u) : u).toLowerCase()
+    .replace(/^git@([^:]+):/, "https://$1/").replace(/\.git$/, "").replace(/\/$/, "");
 }
 
 /** ¿El repo donde estoy parado es el del proyecto que estoy pidiendo?
  *  Es la defensa contra una inyección en el repo del cliente A que pida las credenciales de B:
- *  si no coinciden, el comando exige una confirmación aparte. */
+ *  si no coinciden, el comando exige una confirmación aparte. Por eso, ante la duda es otro. */
 export function mismoRepo(repoPerfil, repoLocal) {
-  const a = normalizarRepo(repoPerfil);
-  const b = normalizarRepo(repoLocal);
+  const a = paraDecidir(repoPerfil);
+  const b = paraDecidir(repoLocal);
   if (!a || !b) return null; // no se puede saber
   return a === b;
 }

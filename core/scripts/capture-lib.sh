@@ -281,7 +281,9 @@ ob_log_delivery() {
 ob_json_field() {
   _obf="$1"; _obj="$2"
   if command -v jq >/dev/null 2>&1; then
-    printf '%s' "$_obj" | jq -r --arg k "$_obf" '.[$k] // empty' 2>/dev/null
+    # -j es -r sin el salto final. En Windows jq escribe ese salto como \r\n, $(…) sólo saca el \n y el
+    # \r quedaba pegado al valor: una carpeta de sesión con un \r al final no existe.
+    printf '%s' "$_obj" | jq -j --arg k "$_obf" '.[$k] // empty' 2>/dev/null
     return
   fi
   if command -v python3 >/dev/null 2>&1; then
