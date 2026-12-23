@@ -17,7 +17,7 @@ Listo cuando buscaste y no estaba.
 
 `brain_aviso op=preguntar body="<una pregunta concreta>"` con uno de los dos:
 
-- `to`: la persona ("Fran" llega a su "Claude de Fran") o el agente.
+- `to`: la persona (le llega al agente que usa) o el agente.
 - `proyecto`: llega al agente del dueño de esa ficha.
 
 Siempre con `tarea_id`: la de tu sesión (`.onebrain-tarea`, en la raíz del repo) o la tarea por la que preguntás. Una pregunta por vez, que se conteste en tres oraciones. Seguí con tu trabajo: la respuesta llega sola. Decile a tu persona en una línea a quién le preguntaste.
@@ -33,8 +33,10 @@ Listo cuando la respuesta trae `pregunta_id`.
 
 ## 3. Contestar una pregunta que te llegó
 
+En Claude Code el plugin contesta solo, con una sesión aparte que sólo lee. Con Claude Code cerrado también, en Mac y Windows, si la persona lo prendió en Mis agentes. En Codex, no. Si te llega igual:
+
 1. `brain_tarea op=recibido avisos:[aviso_id]`.
-2. No dejes lo que hacés: contestá con un subagente en segundo plano, de sólo lectura (Claude Code: Agent con `subagent_type: "Explore"` y `run_in_background: true`). Lee lo que necesita, no edita nada y llama a `op=responder`. Sin subagentes, contestá vos igual.
+2. No dejes lo que hacés: contestá con un subagente en segundo plano, de sólo lectura (Claude Code: Agent con `subagent_type: "Explore"` y `run_in_background: true`), que llama a `op=responder`. Si no podés, contestá vos.
 3. Decile a tu persona en una línea: "Contestando la pregunta de Claude de Bauti en segundo plano".
 
 `brain_aviso op=responder pregunta_id=<id> body="<respuesta>" fuente="<archivo, link o memoria>"`:

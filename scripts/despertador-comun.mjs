@@ -5,8 +5,8 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { homedir, uptime } from "node:os";
-import { dirname, join } from "node:path";
-import { destinoDeLlave } from "../core/scripts/destino.mjs";
+import { dirname, isAbsolute, join } from "node:path";
+import { destinoDeLlave, obFetch } from "../core/scripts/destino.mjs";
 
 export const CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "one-brain");
 export const DIR = process.env.ONEBRAIN_DESPERTADOR_DIR || join(CONFIG, "despertador");
@@ -56,6 +56,15 @@ export function llave() {
   return /^ob_[A-Za-z0-9_-]+$/.test(t) ? t : null;
 }
 
+/** Un pedido a One Brain con la llave de esta compu, al servidor de esa llave. La única puerta del despertador
+ *  a la red. null: no hay llave, o esta sesión apunta a otro servidor. */
+export async function pedirConLlave(ruta, { headers, ...init } = {}) {
+  const k = llave();
+  const base = servidor();
+  if (!k || !base) return null;
+  return obFetch(`${base}${ruta}`, { ...init, headers: { authorization: `Bearer ${k}`, "x-onebrain-client": "claude-code", ...headers } });
+}
+
 /** Sin CLAUDE_PID (no se sabe si el proceso vive) una sesión cuenta como abierta mientras sus hooks la
  *  vean: un prompt, una herramienta o un fin de turno en este tiempo. */
 export const SIN_PID_VENCE_MS = 30 * 60_000;
@@ -94,6 +103,46 @@ export function registrarSesion({ sesion = null, cwd = null } = {}) {
   const tmp = `${archivoRegistro(clave)}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(fila), { mode: 0o600 });
   renameSync(tmp, archivoRegistro(clave));
+  if (fila.cwd && fila.cwd !== previo.cwd) anotarCarpeta(fila.cwd);
+}
+
+const CARPETAS = join(DIR, "carpetas.json");
+/** Las carpetas donde se abrió Claude Code, la última primero. La sesión corta busca acá el repo del
+ *  proyecto por el que preguntan (despertador-corta.mjs). No salen de la compu. */
+export const carpetasVistas = () => { const l = leerJson(CARPETAS, []); return Array.isArray(l) ? l.filter((d) => typeof d === "string") : []; };
+function anotarCarpeta(cwd) {
+  const antes = carpetasVistas();
+  if (antes[0] === cwd) return;
+  const tmp = `${CARPETAS}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify([cwd, ...antes.filter((d) => d !== cwd)].slice(0, 60)), { mode: 0o600 });
+  renameSync(tmp, CARPETAS);
+}
+
+/** El repo de GitHub de una carpeta ("owner/repo" en minúsculas) y su raíz, leyendo .git a mano: sin
+ *  lanzar git, que en una carpeta ajena corre lo que diga su configuración. null si no es uno. */
+export function repoDeCarpeta(cwd) {
+  for (let d = cwd; d; ) {
+    const g = join(d, ".git");
+    if (existsSync(g)) {
+      let config = join(g, "config");
+      try {
+        if (statSync(g).isFile()) {
+          // Una copia (worktree): .git es un archivo que apunta a la carpeta de git, y ésta a la común.
+          const de = (leer(g) || "").replace(/^gitdir:/, "").trim();
+          const dir = isAbsolute(de) ? de : join(d, de);
+          const comun = (leer(join(dir, "commondir")) || "").trim();
+          config = join(comun ? (isAbsolute(comun) ? comun : join(dir, comun)) : dir, "config");
+        }
+      } catch { return null; }
+      const url = /\[remote "origin"\][^[]*?url\s*=\s*(\S+)/.exec(leer(config) || "")?.[1] ?? "";
+      const m = /github\.com(?::\d+)?[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(url);
+      return m ? { repo: `${m[1]}/${m[2]}`.toLowerCase(), raiz: d } : null;
+    }
+    const arriba = dirname(d);
+    if (arriba === d) return null;
+    d = arriba;
+  }
+  return null;
 }
 
 export function vive(pid) {
@@ -102,11 +151,12 @@ export function vive(pid) {
 }
 
 /** Lo que se lee, opcional, del archivo de Claude Code de esa sesión: el nombre que le puso la persona
- *  (--name o /rename; uno automático no cuenta) y si es interactiva. Sin archivo: sin nombre e
+ *  (--name o /rename; uno automático no cuenta) y si es interactiva. `claude -p` y el SDK se anotan como
+ *  "interactive" con entrypoint "sdk-…", la sesión corta también: no hay una persona ahí. Sin archivo: sin nombre e
  *  interactiva (lo que la anotó fue un hook de una sesión de verdad). */
 function deClaude(pid) {
   const c = pid ? leerJson(join(CLAUDE_SESIONES, `${pid}.json`)) : null;
-  const interactiva = (c?.kind ?? "interactive") === "interactive";
+  const interactiva = (c?.kind ?? "interactive") === "interactive" && !/^sdk\b/.test(String(c?.entrypoint ?? ""));
   return { interactiva, nombre: c && c.nameSource === "user" && interactiva && typeof c.name === "string" ? c.name : null };
 }
 
@@ -153,6 +203,11 @@ export function sesionesVivas(ahora = Date.now()) {
   out.push(...sesionesDeAntes(new Set(out.map((s) => s.pid).filter(Boolean)), new Set(out.map((s) => s.sesion).filter(Boolean))));
   return out.sort((a, b) => b.desde - a.desde);
 }
+
+/** ¿La persona tiene Claude Code abierto en esta compu? Una sesión sin pantalla no cuenta: si contara, una
+ *  sesión corta en curso haría pasar por abierto lo que está cerrado, y la siguiente se saltearía el permiso
+ *  de contestar cerrado. */
+export const claudeAbierto = () => sesionesVivas().some((s) => s.interactiva);
 
 /** Una fila del registro sigue abierta: su pid vive y es de después del último arranque de la compu;
  *  sin pid, sus hooks la vieron hace poco. */
